@@ -3,18 +3,18 @@ import { db, getArticleById, type Article } from "./db";
 import { embedDocuments, toBlob } from "./embed";
 
 export type ArticleInput = {
-  title: string; summary?: string; category?: string; tags?: string[]; html: string;
+  title: string; summary?: string; category?: string; admin_path?: string; requires?: string; tags?: string[]; html: string;
 };
 
 export function clean(html: string) {
   return sanitizeHtml(html, {
     allowedTags: sanitizeHtml.defaults.allowedTags.concat([
-      "img", "h1", "h2", "h3", "u", "mark", "span", "table", "thead", "tbody", "tr", "th", "td", "colgroup", "col", "label", "input", "div",
+      "img", "h1", "h2", "h3", "u", "mark", "span", "table", "thead", "tbody", "tr", "th", "td", "colgroup", "col", "label", "input", "div", "kbd",
     ]),
     allowedAttributes: {
       a: ["href", "target", "rel"],
       img: ["src", "alt", "title", "width", "height"],
-      "*": ["style", "class", "data-type", "data-checked", "colspan", "rowspan", "colwidth"],
+      "*": ["style", "class", "id", "data-type", "data-checked", "data-callout", "colspan", "rowspan", "colwidth"],
       input: ["type", "checked", "disabled"],
     },
     allowedStyles: {
@@ -45,10 +45,10 @@ function uniqueSlug(title: string, ignoreId?: number) {
   }
 }
 
-function makeChunks(a: { title: string; summary: string; category: string; tags: string[]; text: string }) {
+function makeChunks(a: { title: string; summary: string; category: string; admin_path: string; requires: string; tags: string[]; text: string }) {
   const head = [a.title, a.summary].filter(Boolean).join(". ");
   const chunks: { kind: string; content: string }[] = [
-    { kind: "meta", content: [head, a.category, a.tags.join(", ")].filter(Boolean).join("\n") },
+    { kind: "meta", content: [head, a.category, a.admin_path && `Shopify admin: ${a.admin_path}`, a.requires, a.tags.join(", ")].filter(Boolean).join("\n") },
   ];
   const paras = a.text.split(/\n+/).map((p) => p.trim()).filter(Boolean);
   let buf = "";
@@ -89,17 +89,31 @@ export async function saveArticle(input: ArticleInput, id?: number): Promise<Art
   const title = input.title.trim() || "Untitled";
   const summary = (input.summary ?? "").trim();
   const category = (input.category ?? "").trim();
+  const admin_path = (input.admin_path ?? "").trim();
+  const requires = (input.requires ?? "").trim();
   let rowId = id;
   if (id) {
     db.prepare(
-      "UPDATE articles SET slug=?, title=?, summary=?, category=?, tags=?, html=?, text=?, updated_at=datetime('now') WHERE id=?",
-    ).run(uniqueSlug(title, id), title, summary, category, JSON.stringify(tags), html, text, id);
+      "UPDATE articles SET slug=?, title=?, summary=?, category=?, admin_path=?, requires=?, tags=?, html=?, text=?, updated_at=datetime('now') WHERE id=?",
+    ).run(uniqueSlug(title, id), title, summary, category, admin_path, requires, JSON.stringify(tags), html, text, id);
   } else {
     rowId = Number(
-      db.prepare("INSERT INTO articles (slug, title, summary, category, tags, html, text) VALUES (?,?,?,?,?,?,?)")
-        .run(uniqueSlug(title), title, summary, category, JSON.stringify(tags), html, text).lastInsertRowid,
+      db.prepare("INSERT INTO articles (slug, title, summary, category, admin_path, requires, tags, html, text) VALUES (?,?,?,?,?,?,?,?,?)")
+        .run(uniqueSlug(title), title, summary, category, admin_path, requires, JSON.stringify(tags), html, text).lastInsertRowid,
     );
   }
   await reindex(rowId!);
   return getArticleById(rowId!)!;
+}
+
+export function withHeadingIds(html: string) {
+  const toc: { id: string; text: string; level: number }[] = [];
+  const out = html.replace(/<h([23])([^>]*)>([\s\S]*?)<\/h\1>/g, (_m, lvl, attrs, inner) => {
+    const text = toText(inner).replace(/\n/g, " ");
+    let id = slugify(text), n = 2;
+    while (toc.some((t) => t.id === id)) id = `${slugify(text)}-${n++}`;
+    toc.push({ id, text, level: Number(lvl) });
+    return `<h${lvl}${attrs} id="${id}">${inner}</h${lvl}>`;
+  });
+  return { html: out, toc };
 }

@@ -1,4 +1,4 @@
-import { listCategories, listArticles } from "@/lib/db";
+import { SHOPIFY_CATEGORIES, listCategories, listArticles } from "@/lib/db";
 import SearchBox from "@/components/SearchBox";
 
 export const dynamic = "force-dynamic";
@@ -11,9 +11,9 @@ export default function Home() {
     <div className="container">
       <section className="hero">
         <h1>What are you trying to solve?</h1>
-        <p>Describe the issue in your own words. Search understands meaning, not just exact wording.</p>
+        <p>Describe the client request or setup problem in your own words, like “client wants a different font on product pages”.</p>
       </section>
-      <SearchBox categories={listCategories()} recent={recent} />
+      <SearchBox categories={[...new Set([...SHOPIFY_CATEGORIES, ...listCategories()])]} recent={recent} />
     </div>
   );
 }

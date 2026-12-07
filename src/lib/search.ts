@@ -5,8 +5,19 @@ export type Hit = { article: Article; score: number; snippet: string; semantic: 
 export type SearchResult = { hits: Hit[]; mode: "ai" | "keyword"; notice?: string };
 
 const STOP = new Set("a an the to of and or in on for with is are was be it this that i my me how do does did can you your we our at as by from not no".split(" "));
+const SYNONYMS: Record<string, string[]> = {
+  pdp: ["product", "page"], plp: ["collection", "page"], sku: ["variant", "inventory"], colour: ["color"],
+  theme: ["template", "liquid"], template: ["theme"], liquid: ["theme", "template"],
+  checkout: ["cart", "payment"], refund: ["return", "chargeback"], return: ["refund"],
+  discount: ["coupon", "promo", "code"], coupon: ["discount"], promo: ["discount"],
+  stock: ["inventory"], shipping: ["delivery", "rates"], delivery: ["shipping"],
+  client: ["merchant", "store"], merchant: ["client"], tax: ["vat", "gst"], vat: ["tax"], app: ["plugin", "extension"], plugin: ["app"],
+  domain: ["dns", "url"], staging: ["duplicate", "preview"], access: ["permission", "collaborator"], permission: ["access", "staff"], handoff: ["handover", "delivery"], api: ["graphql", "rest", "admin"], graphql: ["api"], section: ["block", "schema"], migrate: ["import", "migration"], import: ["migrate", "csv"], dns: ["domain"], metafield: ["custom", "field"], navigation: ["menu"], menu: ["navigation"],
+};
 const stem = (w: string) => w.replace(/(ing|ed|es|s)$/, "");
-const tokens = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !STOP.has(w)).map(stem);
+const rawTokens = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !STOP.has(w));
+const tokens = (s: string) => rawTokens(s).map(stem);
+const expandQuery = (s: string) => rawTokens(s).flatMap((w) => [w, ...(SYNONYMS[w] ?? [])]).map(stem);
 
 type Doc = { article: Article; fields: { tokens: string[]; weight: number }[]; len: number };
 
@@ -81,7 +92,7 @@ const withTimeout = <T,>(p: Promise<T>, ms: number) =>
   Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error("AI search timed out")), ms))]);
 
 function keywordSearch(q: string, articles: Article[], limit: number): Hit[] {
-  const qt = tokens(q);
+  const qt = expandQuery(q);
   const scores = keywordScores(qt, articles);
   const max = Math.max(0, ...scores.values());
   return articles

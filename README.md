@@ -1,6 +1,6 @@
 # Knowledge Center
 
-Internal knowledge base: write how-to/SOP articles and find them again with semantic search.
+Playbooks for Shopify development and store-setup work done for clients (Upwork): write how-to/SOP articles and find them again with semantic search.
 
 ## Run
 ```

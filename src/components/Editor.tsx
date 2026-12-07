@@ -15,15 +15,22 @@ import TaskItem from "@tiptap/extension-task-item";
 import Placeholder from "@tiptap/extension-placeholder";
 import { TextStyle } from "@tiptap/extension-text-style";
 import { Color } from "@tiptap/extension-color";
+import { Callout, UILabel } from "./extensions";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
-type Initial = { id: number; title: string; summary: string; category: string; tags: string[]; html: string };
+type Initial = { id: number; title: string; summary: string; category: string; admin_path: string; requires: string; tags: string[]; html: string };
 
-const TEMPLATE = `<h2>Situation</h2><p>When does this come up? What does the customer or client say?</p>
-<h2>Questions to ask</h2><ul><li><p>…</p></li></ul>
-<h2>Steps to resolve</h2><ol><li><p>…</p></li></ol>
-<h2>Notes & gotchas</h2><blockquote><p>Anything that tripped you up.</p></blockquote>`;
+const LANGS = ["liquid", "json", "css", "javascript", "html", "graphql", "bash", "text"];
+
+const TEMPLATE = `<h2>Client request</h2><p>What exactly did the client ask for? Paste their wording if useful.</p>
+<h2>Questions to ask the client</h2><ul><li><p>Which store, theme and theme version?</p></li><li><p>Is there a staging or duplicate theme? Who approves changes?</p></li></ul>
+<h2>Access needed</h2><ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>Collaborator or staff access with the right permissions</p></li><li data-type="taskItem" data-checked="false"><p>Backup: duplicate the live theme</p></li></ul>
+<h2>Steps</h2><ol><li><p>In the store admin, go to <kbd>Online Store</kbd> › <kbd>Themes</kbd>.</p></li><li><p>…</p></li></ol>
+<div data-callout="warning" class="callout callout-warning"><p>Never edit the live theme directly.</p></div>
+<h2>QA checklist</h2><ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>Desktop and mobile</p></li><li data-type="taskItem" data-checked="false"><p>Theme editor still works</p></li></ul>
+<h2>Handoff to client</h2><p>What to tell the client once it is done, and what they should not touch.</p>
+<h2>Related</h2><ul><li><p>Links to docs or related articles</p></li></ul>`;
 
 function Btn({ on, active, title, children, disabled }: { on: () => void; active?: boolean; title: string; children: React.ReactNode; disabled?: boolean }) {
   return <button type="button" title={title} disabled={disabled} className={`tb ${active ? "active" : ""}`} onMouseDown={(e) => e.preventDefault()} onClick={on}>{children}</button>;
@@ -37,6 +44,12 @@ function Toolbar({ ed, upload }: { ed: TipTap; upload: () => void }) {
     if (url === null) return;
     if (url === "") c().extendMarkRange("link").unsetLink().run();
     else c().extendMarkRange("link").setLink({ href: url }).run();
+  };
+  const insertPath = () => {
+    const v = window.prompt("Admin path, separated by > (e.g. Settings > Payments > Manage)");
+    if (!v) return;
+    const html = v.split(">").map((x) => x.trim()).filter(Boolean).map((x) => `<kbd>${x.replace(/</g, "&lt;")}</kbd>`).join(" › ");
+    c().insertContent(html + " ").run();
   };
   const head = ed.isActive("heading", { level: 1 }) ? "1" : ed.isActive("heading", { level: 2 }) ? "2" : ed.isActive("heading", { level: 3 }) ? "3" : "0";
   return (
@@ -57,8 +70,21 @@ function Toolbar({ ed, upload }: { ed: TipTap; upload: () => void }) {
       <Btn title="Bulleted list" active={ed.isActive("bulletList")} on={() => c().toggleBulletList().run()}>• List</Btn>
       <Btn title="Numbered list" active={ed.isActive("orderedList")} on={() => c().toggleOrderedList().run()}>1. List</Btn>
       <Btn title="Checklist" active={ed.isActive("taskList")} on={() => c().toggleTaskList().run()}>☑ Tasks</Btn>
-      <Btn title="Callout / note" active={ed.isActive("blockquote")} on={() => c().toggleBlockquote().run()}>❝ Note</Btn>
+      <Btn title="Quote" active={ed.isActive("blockquote")} on={() => c().toggleBlockquote().run()}>❝</Btn>
       <Btn title="Code block" active={ed.isActive("codeBlock")} on={() => c().toggleCodeBlock().run()}>{"{ }"}</Btn>
+      {ed.isActive("codeBlock") && (
+        <select title="Code language" value={(ed.getAttributes("codeBlock").language as string) || "text"} onChange={(e) => c().updateAttributes("codeBlock", { language: e.target.value }).run()}>
+          {LANGS.map((l) => <option key={l}>{l}</option>)}
+        </select>
+      )}
+      <span className="sep" />
+      <Btn title="Tip" active={ed.isActive("callout", { type: "tip" })} on={() => c().toggleCallout("tip").run()}>💡 Tip</Btn>
+      <Btn title="Info" active={ed.isActive("callout", { type: "info" })} on={() => c().toggleCallout("info").run()}>ℹ️ Info</Btn>
+      <Btn title="Warning" active={ed.isActive("callout", { type: "warning" })} on={() => c().toggleCallout("warning").run()}>⚠️ Warning</Btn>
+      <Btn title="Danger / do not do" active={ed.isActive("callout", { type: "danger" })} on={() => c().toggleCallout("danger").run()}>⛔ Danger</Btn>
+      <span className="sep" />
+      <Btn title="Mark selection as a button/menu name in Shopify (e.g. Save)" active={ed.isActive("uiLabel")} on={() => (c() as unknown as { toggleUILabel: () => { run: () => void } }).toggleUILabel().run()}>⌨ UI label</Btn>
+      <Btn title="Insert an admin path like Settings › Payments" on={insertPath}>🧭 Admin path</Btn>
       <Btn title="Divider" on={() => c().setHorizontalRule().run()}>—</Btn>
       <span className="sep" />
       <Btn title="Align left" active={ed.isActive({ textAlign: "left" })} on={() => c().setTextAlign("left").run()}>⇤</Btn>
@@ -86,6 +112,8 @@ export default function Editor({ article, categories }: { article?: Initial; cat
   const [title, setTitle] = useState(article?.title ?? "");
   const [summary, setSummary] = useState(article?.summary ?? "");
   const [category, setCategory] = useState(article?.category ?? "");
+  const [adminPath, setAdminPath] = useState(article?.admin_path ?? "");
+  const [requires, setRequires] = useState(article?.requires ?? "");
   const [tags, setTags] = useState((article?.tags ?? []).join(", "));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -95,7 +123,7 @@ export default function Editor({ article, categories }: { article?: Initial; cat
     immediatelyRender: false,
     extensions: [
       StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: false, underline: false }),
-      Underline, Highlight, TextStyle, Color,
+      Callout, UILabel, Underline, Highlight, TextStyle, Color,
       Link.configure({ openOnClick: false, autolink: true }),
       Image,
       TextAlign.configure({ types: ["heading", "paragraph"] }),
@@ -131,7 +159,7 @@ export default function Editor({ article, categories }: { article?: Initial; cat
     if (!ed) return;
     if (!title.trim()) { setError("Please add a title."); return; }
     setSaving(true); setError("");
-    const body = { title, summary, category, tags: tags.split(",").map((t) => t.trim()).filter(Boolean), html: ed.getHTML() };
+    const body = { title, summary, category, admin_path: adminPath, requires, tags: tags.split(",").map((t) => t.trim()).filter(Boolean), html: ed.getHTML() };
     const r = await fetch(article ? `/api/articles/${article.id}` : "/api/articles", {
       method: article ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
@@ -151,12 +179,14 @@ export default function Editor({ article, categories }: { article?: Initial; cat
         </div>
       </div>
       {error && <div className="error">{error}</div>}
-      <input className="title-input" placeholder="Title, e.g. How to change a button's color" value={title} onChange={(e) => setTitle(e.target.value)} />
+      <input className="title-input" placeholder="Title, e.g. How to add a custom font to a client's theme" value={title} onChange={(e) => setTitle(e.target.value)} />
       <textarea className="summary-input" rows={2} placeholder="One or two sentences: when should someone use this article? (improves search)" value={summary} onChange={(e) => setSummary(e.target.value)} />
       <div className="fields">
-        <label>Category<input list="cats" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="e.g. Frontend" />
+        <label>Category<input list="cats" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="e.g. Liquid & sections" />
           <datalist id="cats">{categories.map((c) => <option key={c} value={c} />)}</datalist></label>
-        <label>Tags (comma separated)<input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="css, button, styling" /></label>
+        <label>Tags (comma separated)<input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="liquid, dawn, metafields" /></label>
+        <label>Where in the Shopify admin<input value={adminPath} onChange={(e) => setAdminPath(e.target.value)} placeholder="Online Store > Themes > Edit code" /></label>
+        <label>Requires / applies to<input value={requires} onChange={(e) => setRequires(e.target.value)} placeholder="Shopify Plus, OS 2.0 theme, Partner/collaborator access…" /></label>
       </div>
       {ed && <Toolbar ed={ed} upload={() => fileRef.current?.click()} />}
       <EditorContent editor={ed} />

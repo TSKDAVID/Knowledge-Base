@@ -2,6 +2,12 @@ import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
 
+export const SHOPIFY_CATEGORIES = [
+  "Store setup", "Theme customization", "Liquid & sections", "Metafields & metaobjects", "Apps & integrations",
+  "Custom apps & API", "Checkout & payments", "Products & collections", "Shipping & taxes", "Markets & languages",
+  "Migration & imports", "Performance & SEO", "Domains & email", "Access & permissions", "Client workflow", "Troubleshooting",
+];
+
 export const DATA_DIR = process.env.KC_DATA_DIR || path.join(process.cwd(), "data");
 export const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -9,10 +15,10 @@ fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 const globalForDb = globalThis as unknown as { __kcdb?: Database.Database };
 
 function open() {
-  const db = new Database(path.join(DATA_DIR, "kc.db"));
-  db.pragma("journal_mode = WAL");
-  db.pragma("foreign_keys = ON");
-  db.exec(`
+  const conn = new Database(path.join(DATA_DIR, "kc.db"));
+  conn.pragma("journal_mode = WAL");
+  conn.pragma("foreign_keys = ON");
+  conn.exec(`
     CREATE TABLE IF NOT EXISTS articles (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       slug TEXT UNIQUE NOT NULL,
@@ -34,13 +40,16 @@ function open() {
     );
     CREATE INDEX IF NOT EXISTS idx_chunks_article ON chunks(article_id);
   `);
-  return db;
+  const cols = (conn.prepare("PRAGMA table_info(articles)").all() as { name: string }[]).map((c) => c.name);
+  if (!cols.includes("admin_path")) conn.exec("ALTER TABLE articles ADD COLUMN admin_path TEXT NOT NULL DEFAULT ''");
+  if (!cols.includes("requires")) conn.exec("ALTER TABLE articles ADD COLUMN requires TEXT NOT NULL DEFAULT ''");
+  return conn;
 }
 
 export const db = globalForDb.__kcdb ?? (globalForDb.__kcdb = open());
 
 export type Article = {
-  id: number; slug: string; title: string; summary: string; category: string;
+  id: number; slug: string; title: string; summary: string; category: string; admin_path: string; requires: string;
   tags: string[]; html: string; text: string; created_at: string; updated_at: string;
 };
 

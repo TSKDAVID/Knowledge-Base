@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import "./globals.css";
 
-export const metadata: Metadata = { title: "Knowledge Center", description: "Internal how-to articles and SOPs" };
+export const metadata: Metadata = { title: "Knowledge Center", description: "Shopify development and store setup playbooks" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

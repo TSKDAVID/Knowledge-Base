@@ -35,7 +35,7 @@ export default function SearchBox({ categories, recent }: { categories: string[]
   return (
     <>
       <form onSubmit={run} className="searchbar">
-        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. Client asked me to change the color of a button" />
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. Client wants a size chart on product pages" />
         {categories.length > 0 && (
           <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
             <option value="">All categories</option>
