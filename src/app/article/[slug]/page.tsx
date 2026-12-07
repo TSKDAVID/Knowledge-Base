@@ -19,9 +19,11 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           {a.category && <span className="pill cat">{a.category}</span>}
           <h1>{a.title}</h1>
           {a.summary && <p className="lede">{a.summary}</p>}
-          {(a.admin_path || a.requires) && (
+          {(a.admin_path || a.requires || a.access_level || a.access_notes) && (
             <dl className="facts">
               {a.admin_path && <><dt>Where in the admin</dt><dd>{a.admin_path.split(">").map((x, i) => <span key={i}>{i > 0 && " › "}<kbd>{x.trim()}</kbd></span>)}</dd></>}
+              {a.access_level && <><dt>Access needed</dt><dd><strong>{a.access_level}</strong></dd></>}
+              {a.access_notes && <><dt>Permissions</dt><dd>{a.access_notes}</dd></>}
               {a.requires && <><dt>Requires</dt><dd>{a.requires}</dd></>}
             </dl>
           )}

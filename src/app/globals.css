@@ -136,3 +136,7 @@ kbd { font: 600 .82em var(--sans); background: #fff; border: 1px solid #cfc9be; 
 .scenario-tools button:hover { border-color: #f59e0b; }
 .article-head h1 { font-size: 40px; }
 .toc { border-left: 5px solid var(--accent); }
+
+.access-box { display: grid; gap: 10px; background: #fff7e8; border: 1px solid #f0d68a; border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; }
+.access-box label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: #7a5200; }
+.access-box select, .access-box textarea { font: 15px var(--sans); text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--text); padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; background: #fff; }

@@ -3,7 +3,7 @@ import { db, getArticleById, type Article } from "./db";
 import { embedDocuments, toBlob } from "./embed";
 
 export type ArticleInput = {
-  title: string; summary?: string; category?: string; admin_path?: string; requires?: string; tags?: string[]; html: string;
+  title: string; summary?: string; category?: string; admin_path?: string; requires?: string; access_level?: string; access_notes?: string; tags?: string[]; html: string;
 };
 
 export function clean(html: string) {
@@ -45,10 +45,10 @@ function uniqueSlug(title: string, ignoreId?: number) {
   }
 }
 
-function makeChunks(a: { title: string; summary: string; category: string; admin_path: string; requires: string; tags: string[]; text: string }) {
+function makeChunks(a: { title: string; summary: string; category: string; admin_path: string; requires: string; access_level: string; access_notes: string; tags: string[]; text: string }) {
   const head = [a.title, a.summary].filter(Boolean).join(". ");
   const chunks: { kind: string; content: string }[] = [
-    { kind: "meta", content: [head, a.category, a.admin_path && `Shopify admin: ${a.admin_path}`, a.requires, a.tags.join(", ")].filter(Boolean).join("\n") },
+    { kind: "meta", content: [head, a.category, a.admin_path && `Shopify admin: ${a.admin_path}`, a.requires, a.access_level && `Access required: ${a.access_level}`, a.access_notes, a.tags.join(", ")].filter(Boolean).join("\n") },
   ];
   const paras = a.text.split(/\n+/).map((p) => p.trim()).filter(Boolean);
   let buf = "";
@@ -91,15 +91,17 @@ export async function saveArticle(input: ArticleInput, id?: number): Promise<Art
   const category = (input.category ?? "").trim();
   const admin_path = (input.admin_path ?? "").trim();
   const requires = (input.requires ?? "").trim();
+  const access_level = (input.access_level ?? "").trim();
+  const access_notes = (input.access_notes ?? "").trim();
   let rowId = id;
   if (id) {
     db.prepare(
-      "UPDATE articles SET slug=?, title=?, summary=?, category=?, admin_path=?, requires=?, tags=?, html=?, text=?, updated_at=datetime('now') WHERE id=?",
-    ).run(uniqueSlug(title, id), title, summary, category, admin_path, requires, JSON.stringify(tags), html, text, id);
+      "UPDATE articles SET slug=?, title=?, summary=?, category=?, admin_path=?, requires=?, access_level=?, access_notes=?, tags=?, html=?, text=?, updated_at=datetime('now') WHERE id=?",
+    ).run(uniqueSlug(title, id), title, summary, category, admin_path, requires, access_level, access_notes, JSON.stringify(tags), html, text, id);
   } else {
     rowId = Number(
-      db.prepare("INSERT INTO articles (slug, title, summary, category, admin_path, requires, tags, html, text) VALUES (?,?,?,?,?,?,?,?,?)")
-        .run(uniqueSlug(title), title, summary, category, admin_path, requires, JSON.stringify(tags), html, text).lastInsertRowid,
+      db.prepare("INSERT INTO articles (slug, title, summary, category, admin_path, requires, access_level, access_notes, tags, html, text) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+        .run(uniqueSlug(title), title, summary, category, admin_path, requires, access_level, access_notes, JSON.stringify(tags), html, text).lastInsertRowid,
     );
   }
   await reindex(rowId!);

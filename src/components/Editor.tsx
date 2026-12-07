@@ -19,8 +19,12 @@ import { Callout, UILabel, Scenario, ScenarioSummary } from "./extensions";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
-type Initial = { id: number; title: string; summary: string; category: string; admin_path: string; requires: string; tags: string[]; html: string };
+type Initial = { id: number; title: string; summary: string; category: string; admin_path: string; requires: string; access_level: string; access_notes: string; tags: string[]; html: string };
 
+const ACCESS_LEVELS = [
+  "No special access", "Staff account (limited permissions)", "Staff with full permissions", "Store owner only",
+  "Collaborator access", "Shopify Partner / Dev Dashboard", "Shopify Plus / organization admin", "Third-party app access",
+];
 const LANGS = ["liquid", "json", "css", "javascript", "html", "graphql", "bash", "text"];
 
 const TEMPLATE = `<h2>Client request</h2><p>What exactly did the client ask for? Paste their wording if useful.</p>
@@ -115,6 +119,8 @@ export default function Editor({ article, categories }: { article?: Initial; cat
   const [summary, setSummary] = useState(article?.summary ?? "");
   const [category, setCategory] = useState(article?.category ?? "");
   const [adminPath, setAdminPath] = useState(article?.admin_path ?? "");
+  const [accessLevel, setAccessLevel] = useState(article?.access_level ?? "");
+  const [accessNotes, setAccessNotes] = useState(article?.access_notes ?? "");
   const [requires, setRequires] = useState(article?.requires ?? "");
   const [tags, setTags] = useState((article?.tags ?? []).join(", "));
   const [saving, setSaving] = useState(false);
@@ -162,7 +168,7 @@ export default function Editor({ article, categories }: { article?: Initial; cat
     if (!ed) return;
     if (!title.trim()) { setError("Please add a title."); return; }
     setSaving(true); setError("");
-    const body = { title, summary, category, admin_path: adminPath, requires, tags: tags.split(",").map((t) => t.trim()).filter(Boolean), html: ed.getHTML() };
+    const body = { title, summary, category, admin_path: adminPath, requires, access_level: accessLevel, access_notes: accessNotes, tags: tags.split(",").map((t) => t.trim()).filter(Boolean), html: ed.getHTML() };
     const r = await fetch(article ? `/api/articles/${article.id}` : "/api/articles", {
       method: article ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
@@ -190,6 +196,18 @@ export default function Editor({ article, categories }: { article?: Initial; cat
         <label>Tags (comma separated)<input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="liquid, dawn, metafields" /></label>
         <label>Where in the Shopify admin<input value={adminPath} onChange={(e) => setAdminPath(e.target.value)} placeholder="Online Store > Themes > Edit code" /></label>
         <label>Requires / applies to<input value={requires} onChange={(e) => setRequires(e.target.value)} placeholder="Shopify Plus, OS 2.0 theme, Partner/collaborator access…" /></label>
+      </div>
+      <div className="access-box">
+        <label>Access / permission required
+          <select value={accessLevel} onChange={(e) => setAccessLevel(e.target.value)}>
+            <option value="">Not specified</option>
+            {ACCESS_LEVELS.map((l) => <option key={l}>{l}</option>)}
+          </select>
+        </label>
+        <label>Specific permissions, and what happens without them
+          <textarea rows={2} value={accessNotes} onChange={(e) => setAccessNotes(e.target.value)}
+            placeholder="e.g. Needs Themes + Settings permissions. Without admin access you can't edit code; ask the client to add you or send a collaborator request." />
+        </label>
       </div>
       {ed && <Toolbar ed={ed} upload={() => fileRef.current?.click()} />}
       <EditorContent editor={ed} />
