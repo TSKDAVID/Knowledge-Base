@@ -1,4 +1,4 @@
-import { db, listArticles, type Article } from "./db";
+import { query, listArticles, type Article } from "./db";
 import { embedQuery, fromBlob, dot } from "./embed";
 
 export type Hit = { article: Article; score: number; snippet: string; semantic: number; keyword: number };
@@ -113,7 +113,7 @@ function keywordSearch(q: string, articles: Article[], limit: number): Hit[] {
 export async function search(query: string, opts: { category?: string; limit?: number; ai?: boolean } = {}): Promise<SearchResult> {
   const q = query.trim();
   const limit = opts.limit ?? 20;
-  let articles = listArticles(1000);
+  let articles = await listArticles(1000);
   if (opts.category) articles = articles.filter((a) => a.category === opts.category);
   if (!q) return { mode: "keyword", hits: articles.slice(0, 50).map((article) => ({ article, score: 0, snippet: article.summary, semantic: 0, keyword: 0 })) };
 
@@ -133,8 +133,7 @@ async function aiSearch(q: string, articles: Article[], limit: number): Promise<
   const qt = tokens(q);
   const kwScores = keywordScores(qt, articles);
   const kwMax = Math.max(0, ...kwScores.values());
-  const rows = db.prepare("SELECT article_id, kind, content, embedding FROM chunks").all() as
-    { article_id: number; kind: string; content: string; embedding: Buffer }[];
+  const rows = await query<{ article_id: number; kind: string; content: string; embedding: Buffer }>("SELECT article_id, kind, content, embedding FROM chunks");
   const best = new Map<number, { sim: number; content: string; kind: string }>();
   const second = new Map<number, number>();
   for (const r of rows) {

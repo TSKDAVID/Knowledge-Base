@@ -1,5 +1,5 @@
 import sanitizeHtml from "sanitize-html";
-import { db, getArticleById, type Article } from "./db";
+import { query, getArticleById, nowStamp, type Article } from "./db";
 import { embedDocuments, toBlob } from "./embed";
 
 export type ArticleInput = {
@@ -35,11 +35,11 @@ export function toText(html: string) {
 function slugify(s: string) {
   return s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-").slice(0, 80) || "article";
 }
-function uniqueSlug(title: string, ignoreId?: number) {
+async function uniqueSlug(title: string, ignoreId?: number) {
   const base = slugify(title);
   let slug = base, n = 2;
   for (;;) {
-    const r = db.prepare("SELECT id FROM articles WHERE slug = ?").get(slug) as { id: number } | undefined;
+    const r = (await query<{ id: number }>("SELECT id FROM articles WHERE slug = $1", [slug]))[0];
     if (!r || r.id === ignoreId) return slug;
     slug = `${base}-${n++}`;
   }
@@ -62,7 +62,7 @@ function makeChunks(a: { title: string; summary: string; category: string; admin
 }
 
 export async function reindex(id: number) {
-  const a = getArticleById(id);
+  const a = await getArticleById(id);
   if (!a) return;
   const chunks = makeChunks(a);
   let vecs: Float32Array[];
@@ -71,41 +71,38 @@ export async function reindex(id: number) {
   } catch (err) {
     // Saving must never depend on the AI model; the article stays searchable by word matching.
     console.error("Embedding failed; article saved without AI index:", err);
-    db.prepare("DELETE FROM chunks WHERE article_id = ?").run(id);
+    await query("DELETE FROM chunks WHERE article_id = $1", [id]);
     return;
   }
-  const tx = db.transaction(() => {
-    db.prepare("DELETE FROM chunks WHERE article_id = ?").run(id);
-    const ins = db.prepare("INSERT INTO chunks (article_id, kind, content, embedding) VALUES (?, ?, ?, ?)");
-    chunks.forEach((c, i) => ins.run(id, c.kind, c.content, toBlob(vecs[i])));
-  });
-  tx();
+  await query("DELETE FROM chunks WHERE article_id = $1", [id]);
+  for (let i = 0; i < chunks.length; i++)
+    await query("INSERT INTO chunks (article_id, kind, content, embedding) VALUES ($1,$2,$3,$4)", [id, chunks[i].kind, chunks[i].content, toBlob(vecs[i])]);
 }
 
 export async function saveArticle(input: ArticleInput, id?: number): Promise<Article> {
   const html = clean(input.html);
   const text = toText(html);
-  const tags = (input.tags ?? []).map((t) => t.trim()).filter(Boolean);
+  const tags = JSON.stringify((input.tags ?? []).map((t) => t.trim()).filter(Boolean));
   const title = input.title.trim() || "Untitled";
-  const summary = (input.summary ?? "").trim();
-  const category = (input.category ?? "").trim();
-  const admin_path = (input.admin_path ?? "").trim();
-  const requires = (input.requires ?? "").trim();
-  const access_level = (input.access_level ?? "").trim();
-  const access_notes = (input.access_notes ?? "").trim();
+  const f = [
+    (input.summary ?? "").trim(), (input.category ?? "").trim(), (input.admin_path ?? "").trim(),
+    (input.requires ?? "").trim(), (input.access_level ?? "").trim(), (input.access_notes ?? "").trim(),
+  ];
   let rowId = id;
   if (id) {
-    db.prepare(
-      "UPDATE articles SET slug=?, title=?, summary=?, category=?, admin_path=?, requires=?, access_level=?, access_notes=?, tags=?, html=?, text=?, updated_at=datetime('now') WHERE id=?",
-    ).run(uniqueSlug(title, id), title, summary, category, admin_path, requires, access_level, access_notes, JSON.stringify(tags), html, text, id);
-  } else {
-    rowId = Number(
-      db.prepare("INSERT INTO articles (slug, title, summary, category, admin_path, requires, access_level, access_notes, tags, html, text) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
-        .run(uniqueSlug(title), title, summary, category, admin_path, requires, access_level, access_notes, JSON.stringify(tags), html, text).lastInsertRowid,
+    await query(
+      "UPDATE articles SET slug=$1, title=$2, summary=$3, category=$4, admin_path=$5, requires=$6, access_level=$7, access_notes=$8, tags=$9, html=$10, text=$11, updated_at=$12 WHERE id=$13",
+      [await uniqueSlug(title, id), title, ...f, tags, html, text, nowStamp(), id],
     );
+  } else {
+    const now = nowStamp();
+    rowId = (await query<{ id: number }>(
+      "INSERT INTO articles (slug, title, summary, category, admin_path, requires, access_level, access_notes, tags, html, text, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id",
+      [await uniqueSlug(title), title, ...f, tags, html, text, now, now],
+    ))[0].id;
   }
   await reindex(rowId!);
-  return getArticleById(rowId!)!;
+  return (await getArticleById(rowId!))!;
 }
 
 export function withHeadingIds(html: string) {

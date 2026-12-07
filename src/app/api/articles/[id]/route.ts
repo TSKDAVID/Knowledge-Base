@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { saveArticle } from "@/lib/articles";
-import { db } from "@/lib/db";
+import { query } from "@/lib/db";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -15,6 +15,6 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
 export async function DELETE(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  db.prepare("DELETE FROM articles WHERE id = ?").run(Number(id));
+  await query("DELETE FROM articles WHERE id = $1", [Number(id)]);
   return NextResponse.json({ ok: true });
 }

@@ -8,7 +8,7 @@ import DeleteButton from "@/components/DeleteButton";
 export const dynamic = "force-dynamic";
 
 export default async function ArticlePage({ params }: { params: Promise<{ slug: string }> }) {
-  const a = getArticleBySlug((await params).slug);
+  const a = await getArticleBySlug((await params).slug);
   if (!a) notFound();
   const { html, toc } = withHeadingIds(a.html);
   return (

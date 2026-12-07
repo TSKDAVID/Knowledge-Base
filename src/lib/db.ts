@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import postgres from "postgres";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -10,63 +11,132 @@ export const SHOPIFY_CATEGORIES = [
 
 export const DATA_DIR = process.env.KC_DATA_DIR || path.join(process.cwd(), "data");
 export const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+try { if (!process.env.DATABASE_URL && fs.existsSync(".env.local")) process.loadEnvFile(".env.local"); } catch {}
+export const DATABASE_URL = process.env.DATABASE_URL?.trim() || "";
+export const usingCloud = !!DATABASE_URL;
 
-const globalForDb = globalThis as unknown as { __kcdb?: Database.Database };
+export const nowStamp = () => new Date().toISOString().slice(0, 19).replace("T", " ");
 
-function open() {
+type Params = unknown[];
+type Driver = {
+  query: (text: string, params: Params) => Promise<Record<string, unknown>[]>;
+};
+
+const PG_SCHEMA = `
+CREATE TABLE IF NOT EXISTS articles (
+  id SERIAL PRIMARY KEY,
+  slug TEXT UNIQUE NOT NULL,
+  title TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '',
+  admin_path TEXT NOT NULL DEFAULT '',
+  requires TEXT NOT NULL DEFAULT '',
+  access_level TEXT NOT NULL DEFAULT '',
+  access_notes TEXT NOT NULL DEFAULT '',
+  tags TEXT NOT NULL DEFAULT '[]',
+  html TEXT NOT NULL DEFAULT '',
+  text TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chunks (
+  id SERIAL PRIMARY KEY,
+  article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  content TEXT NOT NULL,
+  embedding BYTEA NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chunks_article ON chunks(article_id);
+CREATE TABLE IF NOT EXISTS uploads (
+  name TEXT PRIMARY KEY,
+  mime TEXT NOT NULL,
+  data BYTEA NOT NULL
+);
+`;
+
+const SQLITE_SCHEMA = `
+CREATE TABLE IF NOT EXISTS articles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT UNIQUE NOT NULL,
+  title TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '',
+  admin_path TEXT NOT NULL DEFAULT '',
+  requires TEXT NOT NULL DEFAULT '',
+  access_level TEXT NOT NULL DEFAULT '',
+  access_notes TEXT NOT NULL DEFAULT '',
+  tags TEXT NOT NULL DEFAULT '[]',
+  html TEXT NOT NULL DEFAULT '',
+  text TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS chunks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  content TEXT NOT NULL,
+  embedding BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chunks_article ON chunks(article_id);
+CREATE TABLE IF NOT EXISTS uploads (
+  name TEXT PRIMARY KEY,
+  mime TEXT NOT NULL,
+  data BLOB NOT NULL
+);
+`;
+
+async function openPg(): Promise<Driver> {
+  const local = /@(localhost|127\.0\.0\.1)[:/]/.test(DATABASE_URL);
+  // prepare:false keeps this compatible with Supabase's pooled (transaction-mode) connections.
+  const sql = postgres(DATABASE_URL, { ssl: local ? false : "require", max: 5, prepare: false, idle_timeout: 20, connect_timeout: 30 });
+  await sql.unsafe(PG_SCHEMA);
+  return { query: async (text, params) => (await sql.unsafe(text, params as never[])) as unknown as Record<string, unknown>[] };
+}
+
+async function openSqlite(): Promise<Driver> {
+  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
   const conn = new Database(path.join(DATA_DIR, "kc.db"));
   conn.pragma("journal_mode = WAL");
   conn.pragma("foreign_keys = ON");
-  conn.exec(`
-    CREATE TABLE IF NOT EXISTS articles (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      slug TEXT UNIQUE NOT NULL,
-      title TEXT NOT NULL,
-      summary TEXT NOT NULL DEFAULT '',
-      category TEXT NOT NULL DEFAULT '',
-      tags TEXT NOT NULL DEFAULT '[]',
-      html TEXT NOT NULL DEFAULT '',
-      text TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS chunks (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
-      kind TEXT NOT NULL,
-      content TEXT NOT NULL,
-      embedding BLOB NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_chunks_article ON chunks(article_id);
-  `);
+  conn.exec(SQLITE_SCHEMA);
   const cols = (conn.prepare("PRAGMA table_info(articles)").all() as { name: string }[]).map((c) => c.name);
-  if (!cols.includes("admin_path")) conn.exec("ALTER TABLE articles ADD COLUMN admin_path TEXT NOT NULL DEFAULT ''");
-  if (!cols.includes("requires")) conn.exec("ALTER TABLE articles ADD COLUMN requires TEXT NOT NULL DEFAULT ''");
-  if (!cols.includes("access_level")) conn.exec("ALTER TABLE articles ADD COLUMN access_level TEXT NOT NULL DEFAULT ''");
-  if (!cols.includes("access_notes")) conn.exec("ALTER TABLE articles ADD COLUMN access_notes TEXT NOT NULL DEFAULT ''");
-  return conn;
+  for (const c of ["admin_path", "requires", "access_level", "access_notes"])
+    if (!cols.includes(c)) conn.exec(`ALTER TABLE articles ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
+  return {
+    query: async (text, params) => {
+      const sql = text.replace(/\$\d+/g, "?");
+      const stmt = conn.prepare(sql);
+      return (stmt.reader ? stmt.all(...(params as never[])) : (stmt.run(...(params as never[])), [])) as Record<string, unknown>[];
+    },
+  };
 }
 
-export const db = globalForDb.__kcdb ?? (globalForDb.__kcdb = open());
+const g = globalThis as unknown as { __kcdriver?: Promise<Driver> };
+const driver = () => (g.__kcdriver ??= usingCloud ? openPg() : openSqlite());
+
+// Placeholders are $1, $2, ... in both databases.
+export async function query<T = Record<string, unknown>>(text: string, params: Params = []): Promise<T[]> {
+  return (await (await driver()).query(text, params)) as T[];
+}
 
 export type Article = {
-  id: number; slug: string; title: string; summary: string; category: string; admin_path: string; requires: string; access_level: string; access_notes: string;
-  tags: string[]; html: string; text: string; created_at: string; updated_at: string;
+  id: number; slug: string; title: string; summary: string; category: string; admin_path: string; requires: string;
+  access_level: string; access_notes: string; tags: string[]; html: string; text: string; created_at: string; updated_at: string;
 };
 
 type Row = Omit<Article, "tags"> & { tags: string };
 const toArticle = (r: Row): Article => ({ ...r, tags: JSON.parse(r.tags || "[]") });
 
-export const getArticleBySlug = (slug: string) => {
-  const r = db.prepare("SELECT * FROM articles WHERE slug = ?").get(slug) as Row | undefined;
+export const getArticleBySlug = async (slug: string) => {
+  const r = (await query<Row>("SELECT * FROM articles WHERE slug = $1", [slug]))[0];
   return r ? toArticle(r) : null;
 };
-export const getArticleById = (id: number) => {
-  const r = db.prepare("SELECT * FROM articles WHERE id = ?").get(id) as Row | undefined;
+export const getArticleById = async (id: number) => {
+  const r = (await query<Row>("SELECT * FROM articles WHERE id = $1", [id]))[0];
   return r ? toArticle(r) : null;
 };
-export const listArticles = (limit = 200) =>
-  (db.prepare("SELECT * FROM articles ORDER BY updated_at DESC LIMIT ?").all(limit) as Row[]).map(toArticle);
-export const listCategories = () =>
-  (db.prepare("SELECT DISTINCT category FROM articles WHERE category != '' ORDER BY category").all() as { category: string }[]).map((r) => r.category);
+export const listArticles = async (limit = 200) =>
+  (await query<Row>("SELECT * FROM articles ORDER BY updated_at DESC LIMIT $1", [limit])).map(toArticle);
+export const listCategories = async () =>
+  (await query<{ category: string }>("SELECT DISTINCT category FROM articles WHERE category != '' ORDER BY category")).map((r) => r.category);
