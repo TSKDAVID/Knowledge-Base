@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 type Hit = { slug: string; title: string; summary: string; category: string; tags: string[]; updated_at: string; snippet: string; score: number };
 
@@ -10,19 +10,26 @@ export default function SearchBox({ categories, recent }: { categories: string[]
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState("");
+  const [ai, setAi] = useState(true);
+  const [notice, setNotice] = useState("");
+  const [mode, setMode] = useState<"ai" | "keyword">("ai");
+
+  useEffect(() => { if (localStorage.getItem("kc-ai") === "off") setAi(false); }, []);
+  const toggleAi = () => { const v = !ai; setAi(v); localStorage.setItem("kc-ai", v ? "on" : "off"); };
 
   async function run(e?: React.FormEvent) {
     e?.preventDefault();
     if (!q.trim()) { setHits(null); return; }
     setLoading(true);
     try {
-      const r = await fetch(`/api/search?q=${encodeURIComponent(q)}&category=${encodeURIComponent(category)}`);
-      setHits((await r.json()).hits);
+      const r = await fetch(`/api/search?q=${encodeURIComponent(q)}&category=${encodeURIComponent(category)}&ai=${ai ? 1 : 0}`);
+      const j = await r.json();
+      setHits(j.hits); setMode(j.mode); setNotice(j.notice ?? "");
       setSearched(q);
     } finally { setLoading(false); }
   }
 
-  const label = (s: number) => (s >= 0.75 ? ["Strong match", "strong"] : s >= 0.55 ? ["Likely relevant", "likely"] : ["Loosely related", "weak"]);
+  const label = (s: number) => (mode === "keyword" ? (s >= 0.7 ? ["Strong match", "strong"] : s >= 0.4 ? ["Likely relevant", "likely"] : ["Loosely related", "weak"]) : s >= 0.75 ? ["Strong match", "strong"] : s >= 0.55 ? ["Likely relevant", "likely"] : ["Loosely related", "weak"]);
   const list = hits ?? recent;
 
   return (
@@ -37,6 +44,14 @@ export default function SearchBox({ categories, recent }: { categories: string[]
         )}
         <button className="btn primary" disabled={loading}>{loading ? "Searching…" : "Search"}</button>
       </form>
+      <div className="ai-row">
+        <label className="switch">
+          <input type="checkbox" checked={ai} onChange={toggleAi} />
+          <span className="slider" /> AI search
+        </label>
+        <span className="muted">{ai ? "Understands meaning, not just exact words." : "Off: simple word matching only."}</span>
+      </div>
+      {notice && <div className="notice">{notice}</div>}
       <h2 className="section-title">
         {hits ? (hits.length ? `Results for “${searched}”` : `Nothing found for “${searched}”`) : "Recently updated"}
       </h2>

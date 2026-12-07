@@ -65,7 +65,15 @@ export async function reindex(id: number) {
   const a = getArticleById(id);
   if (!a) return;
   const chunks = makeChunks(a);
-  const vecs = await embedDocuments(chunks.map((c) => c.content));
+  let vecs: Float32Array[];
+  try {
+    vecs = await embedDocuments(chunks.map((c) => c.content));
+  } catch (err) {
+    // Saving must never depend on the AI model; the article stays searchable by word matching.
+    console.error("Embedding failed; article saved without AI index:", err);
+    db.prepare("DELETE FROM chunks WHERE article_id = ?").run(id);
+    return;
+  }
   const tx = db.transaction(() => {
     db.prepare("DELETE FROM chunks WHERE article_id = ?").run(id);
     const ins = db.prepare("INSERT INTO chunks (article_id, kind, content, embedding) VALUES (?, ?, ?, ?)");

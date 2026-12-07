@@ -90,3 +90,12 @@ a { color: var(--accent); }
 .editor-area .selectedCell { background: var(--accent-soft); }
 .editor-area img.ProseMirror-selectednode { outline: 3px solid var(--accent); }
 @media (max-width: 640px) { .searchbar { flex-direction: column; } .fields { grid-template-columns: 1fr; } .article-head h1 { font-size: 30px; } .topbar { padding: 12px 16px; } }
+.ai-row { display: flex; align-items: center; gap: 12px; margin: -14px 0 22px; font-size: 13px; }
+.muted { color: var(--muted); }
+.switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; }
+.switch input { display: none; }
+.slider { width: 36px; height: 20px; border-radius: 99px; background: #cfc9be; position: relative; transition: background .15s; }
+.slider::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.switch input:checked + .slider { background: var(--accent); }
+.switch input:checked + .slider::after { transform: translateX(16px); }
+.notice { background: #fff4db; color: #7a5200; padding: 10px 14px; border-radius: 10px; margin-bottom: 16px; font-size: 14px; }
