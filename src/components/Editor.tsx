@@ -15,7 +15,7 @@ import TaskItem from "@tiptap/extension-task-item";
 import Placeholder from "@tiptap/extension-placeholder";
 import { TextStyle } from "@tiptap/extension-text-style";
 import { Color } from "@tiptap/extension-color";
-import { Callout, UILabel } from "./extensions";
+import { Callout, UILabel, Scenario, ScenarioSummary } from "./extensions";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
@@ -28,6 +28,7 @@ const TEMPLATE = `<h2>Client request</h2><p>What exactly did the client ask for?
 <h2>Access needed</h2><ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>Collaborator or staff access with the right permissions</p></li><li data-type="taskItem" data-checked="false"><p>Backup: duplicate the live theme</p></li></ul>
 <h2>Steps</h2><ol><li><p>In the store admin, go to <kbd>Online Store</kbd> › <kbd>Themes</kbd>.</p></li><li><p>…</p></li></ol>
 <div data-callout="warning" class="callout callout-warning"><p>Never edit the live theme directly.</p></div>
+<h2>Scenarios</h2><details class="scenario" open><summary>Scenario: if the theme is not Online Store 2.0</summary><p>Describe what is different in this case.</p></details>
 <h2>QA checklist</h2><ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>Desktop and mobile</p></li><li data-type="taskItem" data-checked="false"><p>Theme editor still works</p></li></ul>
 <h2>Handoff to client</h2><p>What to tell the client once it is done, and what they should not touch.</p>
 <h2>Related</h2><ul><li><p>Links to docs or related articles</p></li></ul>`;
@@ -78,6 +79,7 @@ function Toolbar({ ed, upload }: { ed: TipTap; upload: () => void }) {
         </select>
       )}
       <span className="sep" />
+      <Btn title="Add a collapsible scenario (e.g. If the client uses a custom theme)" on={() => c().insertContent({ type: "scenario", content: [{ type: "scenarioSummary", content: [{ type: "text", text: "Scenario: describe the situation" }] }, { type: "paragraph" }] }).run()}>▾ Scenario</Btn>
       <Btn title="Tip" active={ed.isActive("callout", { type: "tip" })} on={() => c().toggleCallout("tip").run()}>💡 Tip</Btn>
       <Btn title="Info" active={ed.isActive("callout", { type: "info" })} on={() => c().toggleCallout("info").run()}>ℹ️ Info</Btn>
       <Btn title="Warning" active={ed.isActive("callout", { type: "warning" })} on={() => c().toggleCallout("warning").run()}>⚠️ Warning</Btn>
@@ -123,7 +125,7 @@ export default function Editor({ article, categories }: { article?: Initial; cat
     immediatelyRender: false,
     extensions: [
       StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: false, underline: false }),
-      Callout, UILabel, Underline, Highlight, TextStyle, Color,
+      Callout, UILabel, Scenario, ScenarioSummary, Underline, Highlight, TextStyle, Color,
       Link.configure({ openOnClick: false, autolink: true }),
       Image,
       TextAlign.configure({ types: ["heading", "paragraph"] }),
@@ -134,6 +136,7 @@ export default function Editor({ article, categories }: { article?: Initial; cat
     content: article?.html ?? TEMPLATE,
     editorProps: {
       attributes: { class: "prose editor-area" },
+      handleDOMEvents: { click: (_v, e) => { if ((e.target as HTMLElement).closest("summary")) e.preventDefault(); return false; } },
       handlePaste: (_v, e) => {
         const f = Array.from(e.clipboardData?.files ?? []).find((x) => x.type.startsWith("image/"));
         if (f) { void uploadFile(f); return true; }

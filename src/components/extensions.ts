@@ -41,3 +41,21 @@ export const UILabel = Mark.create({
     return { toggleUILabel: () => ({ commands }: { commands: { toggleMark: (n: string) => boolean } }) => commands.toggleMark("uiLabel") } as never;
   },
 });
+
+export const ScenarioSummary = Node.create({
+  name: "scenarioSummary",
+  content: "inline*",
+  defining: true,
+  parseHTML() { return [{ tag: "summary" }]; },
+  renderHTML({ HTMLAttributes }) { return ["summary", mergeAttributes(HTMLAttributes), 0]; },
+});
+
+// A collapsible scenario. The editor keeps it open; saved articles are shown closed.
+export const Scenario = Node.create({
+  name: "scenario",
+  group: "block",
+  content: "scenarioSummary block+",
+  defining: true,
+  parseHTML() { return [{ tag: "details" }]; },
+  renderHTML({ HTMLAttributes }) { return ["details", mergeAttributes(HTMLAttributes, { open: "", class: "scenario" }), 0]; },
+});

@@ -7,9 +7,9 @@ export type ArticleInput = {
 };
 
 export function clean(html: string) {
-  return sanitizeHtml(html, {
+  return sanitizeHtml(html.replace(/<details([^>]*?)\sopen(="[^"]*")?/g, "<details$1"), {
     allowedTags: sanitizeHtml.defaults.allowedTags.concat([
-      "img", "h1", "h2", "h3", "u", "mark", "span", "table", "thead", "tbody", "tr", "th", "td", "colgroup", "col", "label", "input", "div", "kbd",
+      "img", "h1", "h2", "h3", "u", "mark", "span", "table", "thead", "tbody", "tr", "th", "td", "colgroup", "col", "label", "input", "div", "kbd", "details", "summary",
     ]),
     allowedAttributes: {
       a: ["href", "target", "rel"],

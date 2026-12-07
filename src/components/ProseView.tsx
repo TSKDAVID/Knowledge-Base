@@ -26,5 +26,17 @@ export default function ProseView({ html }: { html: string }) {
       wrap.append(bar, pre);
     });
   }, [html]);
-  return <div ref={ref} className="prose" dangerouslySetInnerHTML={{ __html: html }} />;
+  const setAll = (open: boolean) => ref.current?.querySelectorAll("details").forEach((d) => (d.open = open));
+  const hasScenarios = html.includes("<details");
+  return (
+    <>
+      {hasScenarios && (
+        <div className="scenario-tools">
+          <button type="button" onClick={() => setAll(true)}>Expand all scenarios</button>
+          <button type="button" onClick={() => setAll(false)}>Collapse all</button>
+        </div>
+      )}
+      <div ref={ref} className="prose" dangerouslySetInnerHTML={{ __html: html }} />
+    </>
+  );
 }
