@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { RequireAuth, useAuth } from "@/components/AuthProvider";
-import { supabase, type Profile } from "@/lib/supabase";
+import { SUPABASE_ANON_KEY, SUPABASE_URL, supabase, type Profile } from "@/lib/supabase";
 
 function AdminPanel() {
   const { user } = useAuth();
@@ -9,8 +9,14 @@ function AdminPanel() {
   const [loading, setLoading] = useState(true);
   const [email, setEmail] = useState("");
   const [inviting, setInviting] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+
+  const setPasswordUrl = () => {
+    const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
+    return `${window.location.origin}${basePath}/set-password/`;
+  };
 
   async function loadMembers() {
     setLoading(true);
@@ -35,15 +41,24 @@ function AdminPanel() {
     if (!clean) return;
     setInviting(true);
     try {
-      const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
-      const redirectTo = `${window.location.origin}${basePath}/set-password/`;
-      const { data, error: fnErr } = await supabase.functions.invoke("invite-user", {
-        body: { email: clean, redirectTo },
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) {
+        setError("You must be signed in to invite members.");
+        return;
+      }
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/invite-user`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ email: clean, redirectTo: setPasswordUrl() }),
       });
-      if (fnErr) {
-        setError(fnErr.message || "Invite failed. Make sure the invite-user Edge Function is deployed.");
-      } else if (data?.error) {
-        setError(data.error);
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(body.error || body.message || `Invite failed (HTTP ${res.status})`);
       } else {
         setMessage(`Invite email sent to ${clean}. They will get a link to set their password.`);
         setEmail("");
@@ -56,22 +71,46 @@ function AdminPanel() {
     }
   }
 
+  async function sendPasswordReset(m: Profile) {
+    setError("");
+    setMessage("");
+    setBusyId(m.id);
+    try {
+      const { error: err } = await supabase.auth.resetPasswordForEmail(m.email, {
+        redirectTo: setPasswordUrl(),
+      });
+      if (err) setError(err.message);
+      else setMessage(`Password reset email sent to ${m.email}.`);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function toggleActive(m: Profile) {
     if (m.id === user?.id) return;
     setError("");
-    const { error: err } = await supabase
-      .from("profiles")
-      .update({ active: !m.active })
-      .eq("id", m.id);
-    if (err) setError(err.message);
-    else await loadMembers();
+    setMessage("");
+    setBusyId(m.id);
+    try {
+      const { error: err } = await supabase
+        .from("profiles")
+        .update({ active: !m.active })
+        .eq("id", m.id);
+      if (err) setError(err.message);
+      else {
+        setMessage(`${m.email} is now ${!m.active ? "active" : "deactivated"}.`);
+        await loadMembers();
+      }
+    } finally {
+      setBusyId(null);
+    }
   }
 
   return (
     <div className="container narrow">
       <h1 className="page-title" style={{ marginBottom: 6 }}>Organization Admin</h1>
       <p className="empty" style={{ marginBottom: 24 }}>
-        Invite team members by email. They will receive a link to set their password and access Knowledge Center.
+        Invite team members by email, send password reset links, or deactivate access.
       </p>
 
       {error && <div className="error">{error}</div>}
@@ -96,7 +135,11 @@ function AdminPanel() {
       ) : (
         <ul className="results">
           {members.map((m) => (
-            <li key={m.id} className="result" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+            <li
+              key={m.id}
+              className="result"
+              style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}
+            >
               <div>
                 <div style={{ fontWeight: 600 }}>{m.email}</div>
                 <div className="meta" style={{ marginTop: 4 }}>
@@ -104,15 +147,26 @@ function AdminPanel() {
                   <span className="pill">{m.active ? "Active" : "Disabled"}</span>
                 </div>
               </div>
-              {m.id !== user?.id && (
+              <div style={{ display: "flex", gap: 8 }}>
                 <button
                   type="button"
-                  className={m.active ? "btn danger" : "btn"}
-                  onClick={() => void toggleActive(m)}
+                  className="btn"
+                  disabled={busyId === m.id}
+                  onClick={() => void sendPasswordReset(m)}
                 >
-                  {m.active ? "Deactivate" : "Reactivate"}
+                  Send password reset
                 </button>
-              )}
+                {m.id !== user?.id && (
+                  <button
+                    type="button"
+                    className={m.active ? "btn danger" : "btn"}
+                    disabled={busyId === m.id}
+                    onClick={() => void toggleActive(m)}
+                  >
+                    {m.active ? "Deactivate" : "Reactivate"}
+                  </button>
+                )}
+              </div>
             </li>
           ))}
         </ul>
