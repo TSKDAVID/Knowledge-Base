@@ -129,3 +129,9 @@ drop policy if exists "Members delete articles" on public.articles;
 create policy "Members delete articles"
   on public.articles for delete
   using (public.is_active_member());
+
+-- 5. Table & sequence grants for signed-in users (RLS still enforces row-level access)
+grant usage on schema public to authenticated;
+grant select, update on public.profiles to authenticated;
+grant select, insert, update, delete on public.articles to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
