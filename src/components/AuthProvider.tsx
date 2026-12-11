@@ -27,31 +27,35 @@ export const useAuth = () => useContext(Ctx);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [profileLoading, setProfileLoading] = useState(false);
 
   async function loadProfile(u: User | null) {
     if (!u) {
       setProfile(null);
+      setProfileLoading(false);
       return;
     }
-    const { data } = await supabase.from("profiles").select("*").eq("id", u.id).maybeSingle();
-    setProfile((data as Profile) ?? null);
+    setProfileLoading(true);
+    try {
+      const { data } = await supabase.from("profiles").select("*").eq("id", u.id).maybeSingle();
+      setProfile((data as Profile) ?? null);
+    } finally {
+      setProfileLoading(false);
+    }
   }
 
   useEffect(() => {
     let mounted = true;
-    supabase.auth.getSession().then(async ({ data }) => {
+    supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return;
-      const u = data.session?.user ?? null;
-      setUser(u);
-      await loadProfile(u);
-      if (mounted) setLoading(false);
+      setUser(data.session?.user ?? null);
+      setAuthLoading(false);
     });
 
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      const u = session?.user ?? null;
-      setUser(u);
-      void loadProfile(u).finally(() => setLoading(false));
+      setUser(session?.user ?? null);
+      setAuthLoading(false);
     });
 
     return () => {
@@ -59,6 +63,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       sub.subscription.unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    if (authLoading) return;
+    void loadProfile(user);
+  }, [authLoading, user?.id]);
 
   async function signOut() {
     await supabase.auth.signOut();
@@ -69,6 +78,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   async function refreshProfile() {
     await loadProfile(user);
   }
+
+  const loading = authLoading || profileLoading;
 
   return (
     <Ctx.Provider value={{ user, profile, loading, signOut, refreshProfile }}>
