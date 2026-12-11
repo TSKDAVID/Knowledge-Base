@@ -26,7 +26,7 @@ Deno.serve(async (req) => {
     const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
-    // Verify caller is an active superadmin
+    // Verify caller is an active superadmin (read their own profile with their own session)
     const callerClient = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: authHeader } },
     });
@@ -38,19 +38,25 @@ Deno.serve(async (req) => {
       });
     }
 
-    const adminClient = createClient(supabaseUrl, serviceRoleKey);
-    const { data: profile } = await adminClient
+    const { data: profile, error: profileErr } = await callerClient
       .from("profiles")
       .select("role, active")
       .eq("id", userData.user.id)
-      .single();
+      .maybeSingle();
 
     if (!profile || profile.role !== "superadmin" || !profile.active) {
-      return new Response(JSON.stringify({ error: "Only superadmins can invite users" }), {
-        status: 403,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      return new Response(
+        JSON.stringify({
+          error: `Only superadmins can invite users (role=${profile?.role ?? "none"}, active=${profile?.active ?? "none"}${profileErr ? `, lookup error: ${profileErr.message}` : ""})`,
+        }),
+        {
+          status: 403,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        },
+      );
     }
+
+    const adminClient = createClient(supabaseUrl, serviceRoleKey);
 
     const { email, redirectTo } = await req.json();
     const cleanEmail = String(email ?? "").trim().toLowerCase();
