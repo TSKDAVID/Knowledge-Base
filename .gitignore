@@ -1,6 +1,9 @@
 node_modules
 .next
+out
 data/
 next-env.d.ts
 *.tsbuildinfo
 .env*.local
+server.log
+server.err

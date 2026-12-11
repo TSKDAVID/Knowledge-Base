@@ -18,6 +18,7 @@ import { Color } from "@tiptap/extension-color";
 import { Callout, UILabel, Scenario, ScenarioSummary } from "./extensions";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { fileToDataUrl, saveArticle } from "@/lib/storage";
 
 type Initial = { id: number; title: string; summary: string; category: string; admin_path: string; requires: string; access_level: string; access_notes: string; tags: string[]; html: string };
 
@@ -157,25 +158,38 @@ export default function Editor({ article, categories }: { article?: Initial; cat
   });
 
   async function uploadFile(f: File) {
-    const fd = new FormData(); fd.append("file", f);
-    const r = await fetch("/api/upload", { method: "POST", body: fd });
-    const j = await r.json();
-    if (j.url) ed?.chain().focus().setImage({ src: j.url, alt: f.name }).run();
-    else setError(j.error || "Upload failed");
+    try {
+      const url = await fileToDataUrl(f);
+      ed?.chain().focus().setImage({ src: url, alt: f.name }).run();
+    } catch {
+      setError("Could not read image file.");
+    }
   }
 
-  async function save() {
+  function save() {
     if (!ed) return;
     if (!title.trim()) { setError("Please add a title."); return; }
     setSaving(true); setError("");
-    const body = { title, summary, category, admin_path: adminPath, requires, access_level: accessLevel, access_notes: accessNotes, tags: tags.split(",").map((t) => t.trim()).filter(Boolean), html: ed.getHTML() };
-    const r = await fetch(article ? `/api/articles/${article.id}` : "/api/articles", {
-      method: article ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-    });
-    const j = await r.json();
-    setSaving(false);
-    if (!r.ok) { setError(j.error || "Save failed"); return; }
-    router.push(`/article/${j.slug}`); router.refresh();
+    try {
+      const saved = saveArticle(
+        {
+          title,
+          summary,
+          category,
+          admin_path: adminPath,
+          requires,
+          access_level: accessLevel,
+          access_notes: accessNotes,
+          tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
+          html: ed.getHTML(),
+        },
+        article?.id,
+      );
+      router.push(`/article?slug=${encodeURIComponent(saved.slug)}`);
+    } catch {
+      setError("Could not save to browser storage (storage may be full).");
+      setSaving(false);
+    }
   }
 
   return (
@@ -184,7 +198,7 @@ export default function Editor({ article, categories }: { article?: Initial; cat
         <h1 className="page-title">{article ? "Edit article" : "New article"}</h1>
         <div className="actions">
           <button className="btn" onClick={() => router.back()}>Cancel</button>
-          <button className="btn primary" onClick={save} disabled={saving}>{saving ? "Saving & indexing…" : "Save article"}</button>
+          <button className="btn primary" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save article"}</button>
         </div>
       </div>
       {error && <div className="error">{error}</div>}

@@ -1,7 +1,11 @@
-import path from "node:path";
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
 const nextConfig = {
-  outputFileTracingRoot: path.resolve("."),
-  serverExternalPackages: ["@huggingface/transformers", "onnxruntime-node", "sharp"],
+  output: "export",
+  basePath,
+  assetPrefix: basePath ? `${basePath}/` : undefined,
+  images: { unoptimized: true },
+  trailingSlash: true,
 };
+
 export default nextConfig;

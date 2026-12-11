@@ -1,8 +1,12 @@
-import { SHOPIFY_CATEGORIES, listCategories } from "@/lib/db";
+"use client";
+import { useEffect, useState } from "react";
+import { SHOPIFY_CATEGORIES, listCategories } from "@/lib/storage";
 import Editor from "@/components/Editor";
 
-export const dynamic = "force-dynamic";
-
-export default async function NewArticle() {
-  return <Editor categories={[...new Set([...SHOPIFY_CATEGORIES, ...(await listCategories())])]} />;
+export default function NewArticle() {
+  const [categories, setCategories] = useState<string[]>(SHOPIFY_CATEGORIES);
+  useEffect(() => {
+    setCategories(listCategories());
+  }, []);
+  return <Editor categories={categories} />;
 }
