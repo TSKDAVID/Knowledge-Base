@@ -1,0 +1,179 @@
+"use client";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { createContext, useContext, useEffect, useState } from "react";
+import type { User } from "@supabase/supabase-js";
+import { supabase, type Profile } from "@/lib/supabase";
+import Logo from "./Logo";
+
+type AuthCtx = {
+  user: User | null;
+  profile: Profile | null;
+  loading: boolean;
+  signOut: () => Promise<void>;
+  refreshProfile: () => Promise<void>;
+};
+
+const Ctx = createContext<AuthCtx>({
+  user: null,
+  profile: null,
+  loading: true,
+  signOut: async () => {},
+  refreshProfile: async () => {},
+});
+
+export const useAuth = () => useContext(Ctx);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  async function loadProfile(u: User | null) {
+    if (!u) {
+      setProfile(null);
+      return;
+    }
+    const { data } = await supabase.from("profiles").select("*").eq("id", u.id).maybeSingle();
+    setProfile((data as Profile) ?? null);
+  }
+
+  useEffect(() => {
+    let mounted = true;
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (!mounted) return;
+      const u = data.session?.user ?? null;
+      setUser(u);
+      await loadProfile(u);
+      if (mounted) setLoading(false);
+    });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      const u = session?.user ?? null;
+      setUser(u);
+      void loadProfile(u).finally(() => setLoading(false));
+    });
+
+    return () => {
+      mounted = false;
+      sub.subscription.unsubscribe();
+    };
+  }, []);
+
+  async function signOut() {
+    await supabase.auth.signOut();
+    setUser(null);
+    setProfile(null);
+  }
+
+  async function refreshProfile() {
+    await loadProfile(user);
+  }
+
+  return (
+    <Ctx.Provider value={{ user, profile, loading, signOut, refreshProfile }}>
+      {children}
+    </Ctx.Provider>
+  );
+}
+
+export function TopBar() {
+  const { user, profile, signOut } = useAuth();
+  const router = useRouter();
+  const isActive = Boolean(user && profile?.active);
+
+  return (
+    <header className="topbar">
+      <Link href="/" className="brand" title="Back to search">
+        <Logo />
+        <span>
+          Knowledge Center<small>Shopify playbooks</small>
+        </span>
+      </Link>
+      <nav>
+        {isActive && (
+          <>
+            <Link href="/">Search</Link>
+            {profile?.role === "superadmin" && <Link href="/admin">Admin</Link>}
+            <Link href="/new" className="btn primary">+ New article</Link>
+            <button
+              type="button"
+              className="btn"
+              onClick={async () => {
+                await signOut();
+                router.push("/login");
+              }}
+            >
+              Sign out
+            </button>
+          </>
+        )}
+        {!isActive && (
+          <Link href="/login" className="btn primary">Sign in</Link>
+        )}
+      </nav>
+    </header>
+  );
+}
+
+export function RequireAuth({
+  children,
+  superadminOnly = false,
+}: {
+  children: React.ReactNode;
+  superadminOnly?: boolean;
+}) {
+  const { user, profile, loading, signOut } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
+
+  useEffect(() => {
+    if (!loading && !user && pathname !== "/login" && pathname !== "/set-password") {
+      router.replace("/login");
+    }
+  }, [loading, user, pathname, router]);
+
+  if (loading) {
+    return (
+      <div className="container narrow">
+        <p className="empty">Loading…</p>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="container narrow">
+        <h1>Sign in required</h1>
+        <p className="empty">Please sign in with your organization email to access Knowledge Center.</p>
+        <Link href="/login" className="btn primary">Go to sign in</Link>
+      </div>
+    );
+  }
+
+  if (!profile || !profile.active) {
+    return (
+      <div className="container narrow">
+        <h1>Access disabled</h1>
+        <p className="empty">
+          Your account ({user.email}) is not active in this organization. Contact your superadmin.
+        </p>
+        <button type="button" className="btn" onClick={() => void signOut()}>
+          Sign out
+        </button>
+      </div>
+    );
+  }
+
+  if (superadminOnly && profile.role !== "superadmin") {
+    return (
+      <div className="container narrow">
+        <h1>Superadmin only</h1>
+        <p className="empty">You do not have permission to view the admin panel.</p>
+        <Link href="/" className="btn">← Back to search</Link>
+      </div>
+    );
+  }
+
+  return <>{children}</>;
+}

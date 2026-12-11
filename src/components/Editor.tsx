@@ -166,12 +166,12 @@ export default function Editor({ article, categories }: { article?: Initial; cat
     }
   }
 
-  function save() {
+  async function save() {
     if (!ed) return;
     if (!title.trim()) { setError("Please add a title."); return; }
     setSaving(true); setError("");
     try {
-      const saved = saveArticle(
+      const saved = await saveArticle(
         {
           title,
           summary,
@@ -186,8 +186,8 @@ export default function Editor({ article, categories }: { article?: Initial; cat
         article?.id,
       );
       router.push(`/article?slug=${encodeURIComponent(saved.slug)}`);
-    } catch {
-      setError("Could not save to browser storage (storage may be full).");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save article.");
       setSaving(false);
     }
   }

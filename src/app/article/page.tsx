@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { RequireAuth } from "@/components/AuthProvider";
 import { getArticleBySlug, withHeadingIds, type Article } from "@/lib/storage";
 import ProseView from "@/components/ProseView";
 import DeleteButton from "@/components/DeleteButton";
@@ -12,7 +13,17 @@ function ArticleContent() {
   const [article, setArticle] = useState<Article | null | undefined>(undefined);
 
   useEffect(() => {
-    setArticle(slug ? getArticleBySlug(slug) : null);
+    let mounted = true;
+    if (!slug) {
+      setArticle(null);
+      return;
+    }
+    void getArticleBySlug(slug).then((a) => {
+      if (mounted) setArticle(a);
+    });
+    return () => {
+      mounted = false;
+    };
   }, [slug]);
 
   if (article === undefined) {
@@ -81,7 +92,7 @@ function ArticleContent() {
           )}
           <div className="meta">
             Updated{" "}
-            {new Date(article.updated_at + "Z").toLocaleDateString(undefined, {
+            {new Date(article.updated_at).toLocaleDateString(undefined, {
               year: "numeric",
               month: "short",
               day: "numeric",
@@ -113,8 +124,10 @@ function ArticleContent() {
 
 export default function ArticlePage() {
   return (
-    <Suspense fallback={<div className="container narrow"><p className="empty">Loading…</p></div>}>
-      <ArticleContent />
-    </Suspense>
+    <RequireAuth>
+      <Suspense fallback={<div className="container narrow"><p className="empty">Loading…</p></div>}>
+        <ArticleContent />
+      </Suspense>
+    </RequireAuth>
   );
 }

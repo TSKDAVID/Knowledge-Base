@@ -1,3 +1,5 @@
+import { supabase } from "./supabase";
+
 export const SHOPIFY_CATEGORIES = [
   "Store setup", "Theme customization", "Liquid & sections", "Metafields & metaobjects", "Apps & integrations",
   "Custom apps & API", "Checkout & payments", "Products & collections", "Shipping & taxes", "Markets & languages",
@@ -33,32 +35,11 @@ export type ArticleInput = {
   html: string;
 };
 
-const STORAGE_KEY = "kc_articles_v1";
-
-const nowStamp = () => new Date().toISOString().slice(0, 19).replace("T", " ");
-
 function slugify(s: string) {
   return (
     s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-").slice(0, 80) ||
     "article"
   );
-}
-
-function readAll(): Article[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeAll(articles: Article[]) {
-  if (typeof window === "undefined") return;
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(articles));
 }
 
 export function cleanHtml(html: string): string {
@@ -118,69 +99,73 @@ export function withHeadingIds(html: string) {
   return { html: out, toc };
 }
 
-export function listArticles(limit = 200): Article[] {
-  return readAll()
-    .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
-    .slice(0, limit);
+function normalizeRow(r: Record<string, unknown>): Article {
+  const rawTags = r.tags;
+  const tags = Array.isArray(rawTags)
+    ? rawTags.map(String)
+    : typeof rawTags === "string"
+      ? (JSON.parse(rawTags || "[]") as string[])
+      : [];
+  return {
+    id: Number(r.id),
+    slug: String(r.slug ?? ""),
+    title: String(r.title ?? ""),
+    summary: String(r.summary ?? ""),
+    category: String(r.category ?? ""),
+    admin_path: String(r.admin_path ?? ""),
+    requires: String(r.requires ?? ""),
+    access_level: String(r.access_level ?? ""),
+    access_notes: String(r.access_notes ?? ""),
+    tags,
+    html: String(r.html ?? ""),
+    text: String(r.text ?? ""),
+    created_at: String(r.created_at ?? ""),
+    updated_at: String(r.updated_at ?? ""),
+  };
 }
 
-export function listCategories(): string[] {
-  const custom = readAll()
-    .map((a) => a.category)
-    .filter(Boolean);
+export async function listArticles(limit = 200): Promise<Article[]> {
+  const { data, error } = await supabase
+    .from("articles")
+    .select("*")
+    .order("updated_at", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return (data ?? []).map((r) => normalizeRow(r as Record<string, unknown>));
+}
+
+export async function listCategories(): Promise<string[]> {
+  const { data } = await supabase.from("articles").select("category");
+  const custom = (data ?? []).map((r) => String(r.category ?? "")).filter(Boolean);
   return [...new Set([...SHOPIFY_CATEGORIES, ...custom])];
 }
 
-export function getArticleBySlug(slug: string): Article | null {
-  return readAll().find((a) => a.slug === slug) ?? null;
+export async function getArticleBySlug(slug: string): Promise<Article | null> {
+  const { data, error } = await supabase.from("articles").select("*").eq("slug", slug).maybeSingle();
+  if (error || !data) return null;
+  return normalizeRow(data as Record<string, unknown>);
 }
 
-export function getArticleById(id: number): Article | null {
-  return readAll().find((a) => a.id === id) ?? null;
+async function uniqueSlug(title: string, ignoreId?: number): Promise<string> {
+  const base = slugify(title);
+  let slug = base;
+  let n = 2;
+  for (;;) {
+    const { data } = await supabase.from("articles").select("id").eq("slug", slug).maybeSingle();
+    if (!data || Number(data.id) === ignoreId) return slug;
+    slug = `${base}-${n++}`;
+  }
 }
 
-export function saveArticle(input: ArticleInput, id?: number): Article {
-  const all = readAll();
+export async function saveArticle(input: ArticleInput, id?: number): Promise<Article> {
   const title = input.title.trim() || "Untitled";
   const html = cleanHtml(input.html);
   const text = toText(html);
   const tags = (input.tags ?? []).map((t) => t.trim()).filter(Boolean);
-  const now = nowStamp();
+  const slug = await uniqueSlug(title, id);
+  const now = new Date().toISOString();
 
-  const baseSlug = slugify(title);
-  let slug = baseSlug;
-  let n = 2;
-  while (all.some((a) => a.slug === slug && a.id !== id)) {
-    slug = `${baseSlug}-${n++}`;
-  }
-
-  if (id !== undefined) {
-    const idx = all.findIndex((a) => a.id === id);
-    if (idx !== -1) {
-      const updated: Article = {
-        ...all[idx],
-        slug,
-        title,
-        summary: (input.summary ?? "").trim(),
-        category: (input.category ?? "").trim(),
-        admin_path: (input.admin_path ?? "").trim(),
-        requires: (input.requires ?? "").trim(),
-        access_level: (input.access_level ?? "").trim(),
-        access_notes: (input.access_notes ?? "").trim(),
-        tags,
-        html,
-        text,
-        updated_at: now,
-      };
-      all[idx] = updated;
-      writeAll(all);
-      return updated;
-    }
-  }
-
-  const nextId = all.reduce((max, a) => Math.max(max, a.id), 0) + 1;
-  const created: Article = {
-    id: nextId,
+  const payload = {
     slug,
     title,
     summary: (input.summary ?? "").trim(),
@@ -192,16 +177,28 @@ export function saveArticle(input: ArticleInput, id?: number): Article {
     tags,
     html,
     text,
-    created_at: now,
     updated_at: now,
   };
-  all.push(created);
-  writeAll(all);
-  return created;
+
+  if (id !== undefined) {
+    const { data, error } = await supabase.from("articles").update(payload).eq("id", id).select().single();
+    if (error) throw error;
+    return normalizeRow(data as Record<string, unknown>);
+  }
+
+  const { data: userData } = await supabase.auth.getUser();
+  const { data, error } = await supabase
+    .from("articles")
+    .insert({ ...payload, author_id: userData.user?.id ?? null, created_at: now })
+    .select()
+    .single();
+  if (error) throw error;
+  return normalizeRow(data as Record<string, unknown>);
 }
 
-export function deleteArticle(id: number): void {
-  writeAll(readAll().filter((a) => a.id !== id));
+export async function deleteArticle(id: number): Promise<void> {
+  const { error } = await supabase.from("articles").delete().eq("id", id);
+  if (error) throw error;
 }
 
 export function fileToDataUrl(file: File): Promise<string> {

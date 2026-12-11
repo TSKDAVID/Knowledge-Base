@@ -7,10 +7,14 @@ export default function DeleteButton({ id }: { id: number }) {
   return (
     <button
       className="btn danger"
-      onClick={() => {
+      onClick={async () => {
         if (!confirm("Delete this article permanently?")) return;
-        deleteArticle(id);
-        router.push("/");
+        try {
+          await deleteArticle(id);
+          router.push("/");
+        } catch (err) {
+          alert(err instanceof Error ? err.message : "Delete failed");
+        }
       }}
     >
       Delete

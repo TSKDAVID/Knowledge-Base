@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { RequireAuth } from "@/components/AuthProvider";
 import { SHOPIFY_CATEGORIES, getArticleBySlug, listCategories, type Article } from "@/lib/storage";
 import Editor from "@/components/Editor";
 
@@ -12,8 +13,18 @@ function EditContent() {
   const [categories, setCategories] = useState<string[]>(SHOPIFY_CATEGORIES);
 
   useEffect(() => {
-    setCategories(listCategories());
-    setArticle(slug ? getArticleBySlug(slug) : null);
+    let mounted = true;
+    void listCategories().then((c) => { if (mounted) setCategories(c); }).catch(() => {});
+    if (!slug) {
+      setArticle(null);
+      return;
+    }
+    void getArticleBySlug(slug).then((a) => {
+      if (mounted) setArticle(a);
+    });
+    return () => {
+      mounted = false;
+    };
   }, [slug]);
 
   if (article === undefined) {
@@ -56,8 +67,10 @@ function EditContent() {
 
 export default function EditArticlePage() {
   return (
-    <Suspense fallback={<div className="container narrow"><p className="empty">Loading…</p></div>}>
-      <EditContent />
-    </Suspense>
+    <RequireAuth>
+      <Suspense fallback={<div className="container narrow"><p className="empty">Loading…</p></div>}>
+        <EditContent />
+      </Suspense>
+    </RequireAuth>
   );
 }

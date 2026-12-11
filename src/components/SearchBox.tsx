@@ -7,12 +7,28 @@ import { searchArticles } from "@/lib/search";
 export default function SearchBox() {
   const [articles, setArticles] = useState<Article[]>([]);
   const [categories, setCategories] = useState<string[]>(SHOPIFY_CATEGORIES);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [q, setQ] = useState("");
   const [category, setCategory] = useState("");
 
   useEffect(() => {
-    setArticles(listArticles(1000));
-    setCategories(listCategories());
+    let mounted = true;
+    Promise.all([listArticles(1000), listCategories()])
+      .then(([arts, cats]) => {
+        if (!mounted) return;
+        setArticles(arts);
+        setCategories(cats);
+      })
+      .catch((err) => {
+        if (mounted) setError(err instanceof Error ? err.message : "Could not load articles");
+      })
+      .finally(() => {
+        if (mounted) setLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   const hasQuery = q.trim().length > 0;
@@ -42,21 +58,24 @@ export default function SearchBox() {
         )}
         <button className="btn primary" type="submit">Search</button>
       </form>
+      {error && <div className="error">{error}</div>}
       <h2 className="section-title">
-        {hasQuery
-          ? list.length
-            ? `Results for “${q.trim()}”`
-            : `Nothing found for “${q.trim()}”`
-          : category
-            ? `Articles in ${category}`
-            : "Recently updated"}
+        {loading
+          ? "Loading articles…"
+          : hasQuery
+            ? list.length
+              ? `Results for “${q.trim()}”`
+              : `Nothing found for “${q.trim()}”`
+            : category
+              ? `Articles in ${category}`
+              : "Recently updated"}
       </h2>
-      {hasQuery && list.length === 0 && (
+      {!loading && hasQuery && list.length === 0 && (
         <p className="empty">
           No articles yet that match. Once you solve this, <Link href="/new">write it up</Link> for next time.
         </p>
       )}
-      {!hasQuery && list.length === 0 && (
+      {!loading && !hasQuery && list.length === 0 && (
         <p className="empty">
           No articles yet. <Link href="/new">Create the first one</Link>.
         </p>
