@@ -1,4 +1,4 @@
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import postgres from "postgres";
 import fs from "node:fs";
 import path from "node:path";
@@ -96,9 +96,9 @@ async function openPg(): Promise<Driver> {
 
 async function openSqlite(): Promise<Driver> {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-  const conn = new Database(path.join(DATA_DIR, "kc.db"));
-  conn.pragma("journal_mode = WAL");
-  conn.pragma("foreign_keys = ON");
+  const conn = new DatabaseSync(path.join(DATA_DIR, "kc.db"));
+  conn.exec("PRAGMA journal_mode = WAL");
+  conn.exec("PRAGMA foreign_keys = ON");
   conn.exec(SQLITE_SCHEMA);
   const cols = (conn.prepare("PRAGMA table_info(articles)").all() as { name: string }[]).map((c) => c.name);
   for (const c of ["admin_path", "requires", "access_level", "access_notes"])
@@ -107,7 +107,7 @@ async function openSqlite(): Promise<Driver> {
     query: async (text, params) => {
       const sql = text.replace(/\$\d+/g, "?");
       const stmt = conn.prepare(sql);
-      return (stmt.reader ? stmt.all(...(params as never[])) : (stmt.run(...(params as never[])), [])) as Record<string, unknown>[];
+      return (stmt.columns().length ? stmt.all(...(params as never[])) : (stmt.run(...(params as never[])), [])) as Record<string, unknown>[];
     },
   };
 }
