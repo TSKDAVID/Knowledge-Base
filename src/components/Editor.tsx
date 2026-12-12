@@ -59,57 +59,73 @@ function Toolbar({ ed, upload }: { ed: TipTap; upload: () => void }) {
   };
   const head = ed.isActive("heading", { level: 1 }) ? "1" : ed.isActive("heading", { level: 2 }) ? "2" : ed.isActive("heading", { level: 3 }) ? "3" : "0";
   return (
-    <div className="toolbar">
-      <select value={head} onChange={(e) => { const v = Number(e.target.value); v ? c().setHeading({ level: v as 1 | 2 | 3 }).run() : c().setParagraph().run(); }}>
-        <option value="0">Paragraph</option><option value="1">Heading 1</option><option value="2">Heading 2</option><option value="3">Heading 3</option>
-      </select>
-      <span className="sep" />
-      <Btn title="Bold" active={ed.isActive("bold")} on={() => c().toggleBold().run()}><b>B</b></Btn>
-      <Btn title="Italic" active={ed.isActive("italic")} on={() => c().toggleItalic().run()}><i>I</i></Btn>
-      <Btn title="Underline" active={ed.isActive("underline")} on={() => c().toggleUnderline().run()}><u>U</u></Btn>
-      <Btn title="Strikethrough" active={ed.isActive("strike")} on={() => c().toggleStrike().run()}><s>S</s></Btn>
-      <Btn title="Highlight" active={ed.isActive("highlight")} on={() => c().toggleHighlight().run()}>▮</Btn>
-      <Btn title="Inline code" active={ed.isActive("code")} on={() => c().toggleCode().run()}>{"</>"}</Btn>
-      <input type="color" title="Text color" className="color" onInput={(e) => c().setColor((e.target as HTMLInputElement).value).run()} />
-      <Btn title="Clear color" on={() => c().unsetColor().run()}>∅</Btn>
-      <span className="sep" />
-      <Btn title="Bulleted list" active={ed.isActive("bulletList")} on={() => c().toggleBulletList().run()}>• List</Btn>
-      <Btn title="Numbered list" active={ed.isActive("orderedList")} on={() => c().toggleOrderedList().run()}>1. List</Btn>
-      <Btn title="Checklist" active={ed.isActive("taskList")} on={() => c().toggleTaskList().run()}>☑ Tasks</Btn>
-      <Btn title="Quote" active={ed.isActive("blockquote")} on={() => c().toggleBlockquote().run()}>❝</Btn>
-      <Btn title="Code block" active={ed.isActive("codeBlock")} on={() => c().toggleCodeBlock().run()}>{"{ }"}</Btn>
-      {ed.isActive("codeBlock") && (
-        <select title="Code language" value={(ed.getAttributes("codeBlock").language as string) || "text"} onChange={(e) => c().updateAttributes("codeBlock", { language: e.target.value }).run()}>
-          {LANGS.map((l) => <option key={l}>{l}</option>)}
+    <div className="toolbar" role="toolbar" aria-label="Article formatting">
+      <div className="tb-group">
+        <span className="tb-label">Style</span>
+        <select
+          value={head}
+          aria-label="Paragraph style"
+          onChange={(e) => {
+            const v = Number(e.target.value);
+            v ? c().setHeading({ level: v as 1 | 2 | 3 }).run() : c().setParagraph().run();
+          }}
+        >
+          <option value="0">Body text</option>
+          <option value="1">Title (H1)</option>
+          <option value="2">Section (H2)</option>
+          <option value="3">Subsection (H3)</option>
         </select>
-      )}
-      <span className="sep" />
-      <Btn title="Add a collapsible scenario (e.g. If the client uses a custom theme)" on={() => c().insertContent({ type: "scenario", content: [{ type: "scenarioSummary", content: [{ type: "text", text: "Scenario: describe the situation" }] }, { type: "paragraph" }] }).run()}>▾ Scenario</Btn>
-      <Btn title="Tip" active={ed.isActive("callout", { type: "tip" })} on={() => c().toggleCallout("tip").run()}>💡 Tip</Btn>
-      <Btn title="Info" active={ed.isActive("callout", { type: "info" })} on={() => c().toggleCallout("info").run()}>ℹ️ Info</Btn>
-      <Btn title="Warning" active={ed.isActive("callout", { type: "warning" })} on={() => c().toggleCallout("warning").run()}>⚠️ Warning</Btn>
-      <Btn title="Danger / do not do" active={ed.isActive("callout", { type: "danger" })} on={() => c().toggleCallout("danger").run()}>⛔ Danger</Btn>
-      <span className="sep" />
-      <Btn title="Mark selection as a button/menu name in Shopify (e.g. Save)" active={ed.isActive("uiLabel")} on={() => (c() as unknown as { toggleUILabel: () => { run: () => void } }).toggleUILabel().run()}>⌨ UI label</Btn>
-      <Btn title="Insert an admin path like Settings › Payments" on={insertPath}>🧭 Admin path</Btn>
-      <Btn title="Divider" on={() => c().setHorizontalRule().run()}>—</Btn>
-      <span className="sep" />
-      <Btn title="Align left" active={ed.isActive({ textAlign: "left" })} on={() => c().setTextAlign("left").run()}>⇤</Btn>
-      <Btn title="Align center" active={ed.isActive({ textAlign: "center" })} on={() => c().setTextAlign("center").run()}>↔</Btn>
-      <span className="sep" />
-      <Btn title="Link" active={ed.isActive("link")} on={setLink}>🔗 Link</Btn>
-      <Btn title="Image" on={upload}>🖼 Image</Btn>
-      <Btn title="Table" on={() => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>▦ Table</Btn>
-      {ed.isActive("table") && (<>
-        <Btn title="Add row" on={() => c().addRowAfter().run()}>+Row</Btn>
-        <Btn title="Add column" on={() => c().addColumnAfter().run()}>+Col</Btn>
-        <Btn title="Delete row" on={() => c().deleteRow().run()}>−Row</Btn>
-        <Btn title="Delete column" on={() => c().deleteColumn().run()}>−Col</Btn>
-        <Btn title="Delete table" on={() => c().deleteTable().run()}>✕Table</Btn>
-      </>)}
-      <span className="sep" />
-      <Btn title="Undo" disabled={!ed.can().undo()} on={() => c().undo().run()}>↶</Btn>
-      <Btn title="Redo" disabled={!ed.can().redo()} on={() => c().redo().run()}>↷</Btn>
+        <Btn title="Bold" active={ed.isActive("bold")} on={() => c().toggleBold().run()}><b>B</b></Btn>
+        <Btn title="Italic" active={ed.isActive("italic")} on={() => c().toggleItalic().run()}><i>I</i></Btn>
+        <Btn title="Underline" active={ed.isActive("underline")} on={() => c().toggleUnderline().run()}><u>U</u></Btn>
+        <Btn title="Strikethrough" active={ed.isActive("strike")} on={() => c().toggleStrike().run()}><s>S</s></Btn>
+        <Btn title="Highlight important text" active={ed.isActive("highlight")} on={() => c().toggleHighlight().run()}>Highlight</Btn>
+        <Btn title="Inline code (file names, Liquid tags)" active={ed.isActive("code")} on={() => c().toggleCode().run()}>{"Code"}</Btn>
+        <input type="color" title="Text color" className="color" onInput={(e) => c().setColor((e.target as HTMLInputElement).value).run()} />
+        <Btn title="Clear text color" on={() => c().unsetColor().run()}>Clear</Btn>
+      </div>
+
+      <div className="tb-group">
+        <span className="tb-label">Lists</span>
+        <Btn title="Bulleted list" active={ed.isActive("bulletList")} on={() => c().toggleBulletList().run()}>• Bullets</Btn>
+        <Btn title="Numbered steps (best for how-tos)" active={ed.isActive("orderedList")} on={() => c().toggleOrderedList().run()}>1. Steps</Btn>
+        <Btn title="Checklist" active={ed.isActive("taskList")} on={() => c().toggleTaskList().run()}>☑ Checklist</Btn>
+        <Btn title="Quote / client wording" active={ed.isActive("blockquote")} on={() => c().toggleBlockquote().run()}>Quote</Btn>
+        <Btn title="Code block" active={ed.isActive("codeBlock")} on={() => c().toggleCodeBlock().run()}>Code block</Btn>
+        {ed.isActive("codeBlock") && (
+          <select title="Code language" value={(ed.getAttributes("codeBlock").language as string) || "text"} onChange={(e) => c().updateAttributes("codeBlock", { language: e.target.value }).run()}>
+            {LANGS.map((l) => <option key={l}>{l}</option>)}
+          </select>
+        )}
+      </div>
+
+      <div className="tb-group">
+        <span className="tb-label">Callouts</span>
+        <Btn title="Tip — helpful shortcut" active={ed.isActive("callout", { type: "tip" })} on={() => c().toggleCallout("tip").run()}>Tip</Btn>
+        <Btn title="Info — extra context" active={ed.isActive("callout", { type: "info" })} on={() => c().toggleCallout("info").run()}>Info</Btn>
+        <Btn title="Warning — be careful" active={ed.isActive("callout", { type: "warning" })} on={() => c().toggleCallout("warning").run()}>Warning</Btn>
+        <Btn title="Danger — do not do this" active={ed.isActive("callout", { type: "danger" })} on={() => c().toggleCallout("danger").run()}>Danger</Btn>
+        <Btn title="Collapsible scenario (if / else cases)" on={() => c().insertContent({ type: "scenario", content: [{ type: "scenarioSummary", content: [{ type: "text", text: "Scenario: describe the situation" }] }, { type: "paragraph" }] }).run()}>Scenario</Btn>
+      </div>
+
+      <div className="tb-group">
+        <span className="tb-label">Shopify</span>
+        <Btn title="Mark selection as a button/menu name (e.g. Save)" active={ed.isActive("uiLabel")} on={() => (c() as unknown as { toggleUILabel: () => { run: () => void } }).toggleUILabel().run()}>UI label</Btn>
+        <Btn title="Insert an admin path like Settings › Payments" on={insertPath}>Admin path</Btn>
+        <Btn title="Divider" on={() => c().setHorizontalRule().run()}>Divider</Btn>
+        <Btn title="Link" active={ed.isActive("link")} on={setLink}>Link</Btn>
+        <Btn title="Image" on={upload}>Image</Btn>
+        <Btn title="Table" on={() => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>Table</Btn>
+        {ed.isActive("table") && (<>
+          <Btn title="Add row" on={() => c().addRowAfter().run()}>+Row</Btn>
+          <Btn title="Add column" on={() => c().addColumnAfter().run()}>+Col</Btn>
+          <Btn title="Delete row" on={() => c().deleteRow().run()}>−Row</Btn>
+          <Btn title="Delete column" on={() => c().deleteColumn().run()}>−Col</Btn>
+          <Btn title="Delete table" on={() => c().deleteTable().run()}>✕Table</Btn>
+        </>)}
+        <Btn title="Undo" disabled={!ed.can().undo()} on={() => c().undo().run()}>Undo</Btn>
+        <Btn title="Redo" disabled={!ed.can().redo()} on={() => c().redo().run()}>Redo</Btn>
+      </div>
     </div>
   );
 }
@@ -222,6 +238,16 @@ export default function Editor({ article, categories }: { article?: Initial; cat
           <textarea rows={2} value={accessNotes} onChange={(e) => setAccessNotes(e.target.value)}
             placeholder="e.g. Needs Themes + Settings permissions. Without admin access you can't edit code; ask the client to add you or send a collaborator request." />
         </label>
+      </div>
+      <div className="format-guide">
+        <strong>How to format this article</strong>
+        <ul>
+          <li><span className="fg-pill section">Section (H2)</span> main parts of the playbook</li>
+          <li><span className="fg-pill steps">1. Steps</span> numbered how-to actions</li>
+          <li><span className="fg-pill tip">Tip / Warning</span> callouts for advice or risks</li>
+          <li><span className="fg-pill ui">UI label</span> Shopify button or menu names</li>
+          <li><span className="fg-pill code">Code</span> Liquid, CSS, or file names</li>
+        </ul>
       </div>
       {ed && <Toolbar ed={ed} upload={() => fileRef.current?.click()} />}
       <EditorContent editor={ed} />

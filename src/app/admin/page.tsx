@@ -18,6 +18,24 @@ function AdminPanel() {
     return `${window.location.origin}${basePath}/set-password/`;
   };
 
+  async function authFetch(path: string, body: Record<string, unknown>) {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token) throw new Error("You must be signed in.");
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/${path}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || data.message || `Request failed (HTTP ${res.status})`);
+    return data;
+  }
+
   async function loadMembers() {
     setLoading(true);
     const { data, error: err } = await supabase
@@ -41,29 +59,10 @@ function AdminPanel() {
     if (!clean) return;
     setInviting(true);
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const token = sessionData.session?.access_token;
-      if (!token) {
-        setError("You must be signed in to invite members.");
-        return;
-      }
-      const res = await fetch(`${SUPABASE_URL}/functions/v1/invite-user`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ email: clean, redirectTo: setPasswordUrl() }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(body.error || body.message || `Invite failed (HTTP ${res.status})`);
-      } else {
-        setMessage(`Invite email sent to ${clean}. They will get a link to set their password.`);
-        setEmail("");
-        await loadMembers();
-      }
+      await authFetch("invite-user", { email: clean, redirectTo: setPasswordUrl() });
+      setMessage(`Invite email sent to ${clean}. They will get a link to set their password.`);
+      setEmail("");
+      await loadMembers();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Invite failed");
     } finally {
@@ -106,11 +105,34 @@ function AdminPanel() {
     }
   }
 
+  async function deleteUser(m: Profile) {
+    if (m.id === user?.id) return;
+    if (
+      !confirm(
+        `Permanently delete ${m.email}?\n\nThis removes them from Auth and the members list. They will need a new invite to join again.`,
+      )
+    ) {
+      return;
+    }
+    setError("");
+    setMessage("");
+    setBusyId(m.id);
+    try {
+      await authFetch("delete-user", { userId: m.id });
+      setMessage(`${m.email} was permanently deleted.`);
+      await loadMembers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Delete failed");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="container narrow">
       <h1 className="page-title" style={{ marginBottom: 6 }}>Organization Admin</h1>
       <p className="empty" style={{ marginBottom: 24 }}>
-        Invite team members by email, send password reset links, or deactivate access.
+        Invite teammates, send password resets, deactivate access, or permanently delete wrong invites.
       </p>
 
       {error && <div className="error">{error}</div>}
@@ -147,7 +169,7 @@ function AdminPanel() {
                   <span className="pill">{m.active ? "Active" : "Disabled"}</span>
                 </div>
               </div>
-              <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button
                   type="button"
                   className="btn"
@@ -157,14 +179,24 @@ function AdminPanel() {
                   Send password reset
                 </button>
                 {m.id !== user?.id && (
-                  <button
-                    type="button"
-                    className={m.active ? "btn danger" : "btn"}
-                    disabled={busyId === m.id}
-                    onClick={() => void toggleActive(m)}
-                  >
-                    {m.active ? "Deactivate" : "Reactivate"}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className={m.active ? "btn danger" : "btn"}
+                      disabled={busyId === m.id}
+                      onClick={() => void toggleActive(m)}
+                    >
+                      {m.active ? "Deactivate" : "Reactivate"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn danger"
+                      disabled={busyId === m.id}
+                      onClick={() => void deleteUser(m)}
+                    >
+                      Delete forever
+                    </button>
+                  </>
                 )}
               </div>
             </li>
