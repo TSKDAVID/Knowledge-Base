@@ -77,6 +77,25 @@ export const FontSize = Extension.create({
   },
 });
 
+/** Makes the visual step numbers honor the list's `start` value (so numbering can continue after a break). */
+export const StepStart = Extension.create({
+  name: "stepStart",
+  addGlobalAttributes() {
+    return [
+      {
+        types: ["orderedList"],
+        attributes: {
+          stepStyle: {
+            default: null,
+            parseHTML: () => null,
+            renderHTML: (a) => (Number(a.start) > 1 ? { style: `counter-reset: step ${Number(a.start) - 1}` } : {}),
+          },
+        },
+      },
+    ];
+  },
+});
+
 /** Live syntax coloring inside code blocks while editing (same colors as the reader). */
 const hlKey = new PluginKey("codeHighlight");
 type PNode = import("@tiptap/pm/model").Node;

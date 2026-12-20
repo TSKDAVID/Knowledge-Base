@@ -15,7 +15,7 @@ import TaskItem from "@tiptap/extension-task-item";
 import Placeholder from "@tiptap/extension-placeholder";
 import { TextStyle } from "@tiptap/extension-text-style";
 import { Color } from "@tiptap/extension-color";
-import { Callout, UILabel, Scenario, ScenarioSummary, FontSize, CodeHighlight } from "./extensions";
+import { Callout, UILabel, Scenario, ScenarioSummary, FontSize, CodeHighlight, StepStart } from "./extensions";
 import { LANG_OPTIONS, getDefaultLang, highlightCode, setDefaultLang } from "@/lib/highlight";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -54,6 +54,55 @@ function Btn({ on, active, title, children, disabled }: { on: () => void; active
 function Toolbar({ ed, upload }: { ed: TipTap; upload: () => void }) {
   const c = () => ed.chain().focus();
   const [defLang, setDefLang] = useState(getDefaultLang);
+
+  // Code block that never destroys the current line: on a non-empty line it is inserted below it
+  // (inside the step when you are in one); on an empty line or a selection it converts as usual.
+  const insertCode = () => {
+    if (ed.isActive("codeBlock")) {
+      c().toggleCodeBlock().run();
+      return;
+    }
+    const { $from, empty } = ed.state.selection;
+    if (empty && $from.parent.type.name === "paragraph" && $from.parent.content.size > 0) {
+      const after = $from.after();
+      c().insertContentAt(after, { type: "codeBlock", attrs: { language: defLang } }).setTextSelection(after + 1).run();
+      return;
+    }
+    c().toggleCodeBlock({ language: defLang }).run();
+  };
+
+  // Adds a new step / list item right after the current one, even if the current step contains code, images, etc.
+  const nextItem = () => {
+    const { $from } = ed.state.selection;
+    for (let d = $from.depth; d > 0; d--) {
+      if ($from.node(d).type.name === "listItem") {
+        const pos = $from.after(d);
+        c().insertContentAt(pos, { type: "listItem", content: [{ type: "paragraph" }] }).setTextSelection(pos + 2).run();
+        return;
+      }
+    }
+  };
+
+  // Starting a numbered list continues the numbering of the previous steps in the same section.
+  const startSteps = () => {
+    if (ed.isActive("orderedList")) {
+      c().toggleOrderedList().run();
+      return;
+    }
+    const { doc, selection } = ed.state;
+    let start = 1;
+    for (let i = selection.$from.index(0) - 1; i >= 0; i--) {
+      const n = doc.child(i);
+      if (n.type.name === "heading") break;
+      if (n.type.name === "orderedList") {
+        start = ((n.attrs.start as number) || 1) + n.childCount;
+        break;
+      }
+    }
+    const chain = c().toggleOrderedList();
+    if (start > 1) chain.updateAttributes("orderedList", { start });
+    chain.run();
+  };
   const setLink = () => {
     const prev = ed.getAttributes("link").href as string | undefined;
     const url = window.prompt("Link URL (leave empty to remove)", prev ?? "https://");
@@ -112,10 +161,25 @@ function Toolbar({ ed, upload }: { ed: TipTap; upload: () => void }) {
       <div className="tb-group">
         <span className="tb-label">Lists</span>
         <Btn title="Bulleted list" active={ed.isActive("bulletList")} on={() => c().toggleBulletList().run()}>• Bullets</Btn>
-        <Btn title="Numbered steps (best for how-tos)" active={ed.isActive("orderedList")} on={() => c().toggleOrderedList().run()}>1. Steps</Btn>
+        <Btn title="Numbered steps. If steps already exist above in this section, numbering continues from them." active={ed.isActive("orderedList")} on={startSteps}>1. Steps</Btn>
+        {ed.isActive("listItem") && (
+          <Btn title="Add the next step / item right after the current one (after its code block, image, etc.)" on={nextItem}>＋ Next step</Btn>
+        )}
+        {ed.isActive("orderedList") && (
+          <label className="tb-select" title="Number this list starts at">
+            Start at
+            <input
+              type="number"
+              min={1}
+              className="start-input"
+              value={(ed.getAttributes("orderedList").start as number) ?? 1}
+              onChange={(e) => c().updateAttributes("orderedList", { start: Math.max(1, Number(e.target.value) || 1) }).run()}
+            />
+          </label>
+        )}
         <Btn title="Checklist" active={ed.isActive("taskList")} on={() => c().toggleTaskList().run()}>☑ Checklist</Btn>
         <Btn title="Quote / client wording" active={ed.isActive("blockquote")} on={() => c().toggleBlockquote().run()}>Quote</Btn>
-        <Btn title="Code block (uses your default language)" active={ed.isActive("codeBlock")} on={() => c().toggleCodeBlock({ language: defLang }).run()}>Code block</Btn>
+        <Btn title="Code block (uses your default language). On a line with text, it is added below instead of turning the line into code, so it works inside steps." active={ed.isActive("codeBlock")} on={insertCode}>Code block</Btn>
       </div>
 
       <div className="tb-group">
@@ -214,7 +278,7 @@ export default function Editor({
     immediatelyRender: false,
     extensions: [
       StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: false, underline: false }),
-      Callout, UILabel, Scenario, ScenarioSummary, FontSize, CodeHighlight, Underline, Highlight, TextStyle, Color,
+      Callout, UILabel, Scenario, ScenarioSummary, FontSize, CodeHighlight, StepStart, Underline, Highlight, TextStyle, Color,
       Link.configure({ openOnClick: false, autolink: true }),
       Image,
       TextAlign.configure({ types: ["heading", "paragraph"] }),
