@@ -3,29 +3,36 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { RequireAuth } from "@/components/AuthProvider";
-import { SHOPIFY_CATEGORIES, getArticleBySlug, listCategories, type Article } from "@/lib/storage";
+import { useMode } from "@/components/ModeProvider";
+import { categoriesFor, getArticleBySlug, listCategories, type Article } from "@/lib/storage";
 import Editor from "@/components/Editor";
 
 function EditContent() {
   const searchParams = useSearchParams();
   const slug = searchParams.get("slug") ?? "";
   const [article, setArticle] = useState<Article | null | undefined>(undefined);
-  const [categories, setCategories] = useState<string[]>(SHOPIFY_CATEGORIES);
+  const [categories, setCategories] = useState<string[]>([]);
+  const { showFor } = useMode();
 
   useEffect(() => {
     let mounted = true;
-    void listCategories().then((c) => { if (mounted) setCategories(c); }).catch(() => {});
     if (!slug) {
       setArticle(null);
       return;
     }
     void getArticleBySlug(slug).then((a) => {
-      if (mounted) setArticle(a);
+      if (!mounted) return;
+      setArticle(a);
+      if (a) {
+        showFor(a.section, a.kind);
+        setCategories(categoriesFor(a.section));
+        void listCategories(a.section).then((c) => mounted && setCategories(c)).catch(() => {});
+      }
     });
     return () => {
       mounted = false;
     };
-  }, [slug]);
+  }, [slug, showFor]);
 
   if (article === undefined) {
     return (
@@ -51,6 +58,10 @@ function EditContent() {
       categories={categories}
       article={{
         id: article.id,
+        section: article.section,
+        kind: article.kind,
+        language: article.language,
+        code: article.code,
         title: article.title,
         summary: article.summary,
         category: article.category,

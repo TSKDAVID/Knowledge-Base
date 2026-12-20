@@ -1,6 +1,11 @@
 import type { Article } from "./storage";
 
 export type Hit = {
+  id: number;
+  kind: Article["kind"];
+  section: Article["section"];
+  language: string;
+  code: string;
   slug: string;
   title: string;
   summary: string;
@@ -54,6 +59,29 @@ const SYNONYMS: Record<string, string[]> = {
   menu: ["navigation"],
 };
 
+Object.assign(SYNONYMS, {
+  bug: ["error", "fix", "issue"],
+  error: ["bug", "exception", "fix"],
+  fix: ["bug", "error", "solve"],
+  js: ["javascript"],
+  javascript: ["js"],
+  ts: ["typescript"],
+  typescript: ["ts"],
+  py: ["python"],
+  python: ["py"],
+  sh: ["bash", "shell"],
+  bash: ["shell", "sh"],
+  env: ["environment", "setup"],
+  setup: ["install", "config", "configure"],
+  install: ["setup"],
+  deploy: ["deployment", "publish"],
+  cli: ["terminal", "command"],
+  fetch: ["request", "ajax"],
+  ajax: ["fetch", "request"],
+  snippet: ["code"],
+  css: ["style", "stylesheet"],
+});
+
 const stem = (w: string) => w.replace(/(ing|ed|es|s)$/, "");
 const rawTokens = (s: string) =>
   s
@@ -73,6 +101,14 @@ function editDistance(a: string, b: string) {
     }
   }
   return dp[a.length][b.length];
+}
+
+function toHit(a: Article, snippet: string, score: number): Hit {
+  return {
+    id: a.id, kind: a.kind, section: a.section, language: a.language, code: a.code,
+    slug: a.slug, title: a.title, summary: a.summary, category: a.category, tags: a.tags,
+    updated_at: a.updated_at, snippet, score,
+  };
 }
 
 function snippetFor(content: string, q: string[]) {
@@ -101,16 +137,7 @@ export function searchArticles(
   const articles = opts.category ? allArticles.filter((a) => a.category === opts.category) : allArticles;
 
   if (!q) {
-    return articles.slice(0, limit).map((a) => ({
-      slug: a.slug,
-      title: a.title,
-      summary: a.summary,
-      category: a.category,
-      tags: a.tags,
-      updated_at: a.updated_at,
-      snippet: a.summary,
-      score: 0,
-    }));
+    return articles.slice(0, limit).map((a) => toHit(a, a.summary, 0));
   }
 
   const qt = expandQuery(q);
@@ -119,9 +146,10 @@ export function searchArticles(
   const docs = articles.map((article) => {
     const fields = [
       { tokens: tokens(article.title), weight: 4 },
-      { tokens: tokens(article.tags.join(" ") + " " + article.category), weight: 3 },
+      { tokens: tokens(article.tags.join(" ") + " " + article.category + " " + article.language), weight: 3 },
       { tokens: tokens(article.summary + " " + article.admin_path), weight: 2 },
       { tokens: tokens(article.text), weight: 1 },
+      { tokens: tokens(article.code), weight: 1.5 },
     ];
     return { article, fields, len: fields.reduce((n, f) => n + f.tokens.length, 0) };
   });
@@ -161,16 +189,7 @@ export function searchArticles(
     .filter((a) => scores.has(a.id) && scores.get(a.id)! >= max * 0.15)
     .map((a) => {
       const raw = scores.get(a.id)!;
-      return {
-        slug: a.slug,
-        title: a.title,
-        summary: a.summary,
-        category: a.category,
-        tags: a.tags,
-        updated_at: a.updated_at,
-        snippet: a.summary || snippetFor(a.text, qt),
-        score: max ? (raw / max) * Math.min(1, 0.45 + raw / 6) : 0,
-      };
+      return toHit(a, a.summary || snippetFor(a.text || a.code, qt), max ? (raw / max) * Math.min(1, 0.45 + raw / 6) : 0);
     })
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);

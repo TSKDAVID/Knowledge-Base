@@ -6,11 +6,17 @@ import { RequireAuth } from "@/components/AuthProvider";
 import { getArticleBySlug, withHeadingIds, type Article } from "@/lib/storage";
 import ProseView from "@/components/ProseView";
 import DeleteButton from "@/components/DeleteButton";
+import CopyButton from "@/components/CopyButton";
+import { useMode } from "@/components/ModeProvider";
 
 function ArticleContent() {
   const searchParams = useSearchParams();
   const slug = searchParams.get("slug") ?? "";
   const [article, setArticle] = useState<Article | null | undefined>(undefined);
+  const { showFor } = useMode();
+  useEffect(() => {
+    if (article) showFor(article.section, article.kind);
+  }, [article, showFor]);
 
   useEffect(() => {
     let mounted = true;
@@ -52,7 +58,14 @@ function ArticleContent() {
       <Link href="/" className="back">← Back to search</Link>
       <article>
         <header className="article-head">
-          {article.category && <span className="pill cat">{article.category}</span>}
+          {article.kind === "snippet" ? (
+            <span className="type-chip snippet">Snippet · {article.language || "code"}</span>
+          ) : (
+            <>
+              {article.section === "dev" && <span className="type-chip guide">Dev guide</span>}
+              {article.category && <span className="pill cat">{article.category}</span>}
+            </>
+          )}
           <h1>{article.title}</h1>
           {article.summary && <p className="lede">{article.summary}</p>}
           {(article.admin_path || article.requires || article.access_level || article.access_notes) && (
@@ -115,6 +128,15 @@ function ArticleContent() {
               </a>
             ))}
           </nav>
+        )}
+        {article.kind === "snippet" && article.code && (
+          <div className="snippet-main">
+            <div className="snippet-bar">
+              <span>{article.language || "code"} · {article.code.split("\n").length} lines</span>
+              <CopyButton text={article.code} label="Copy code" />
+            </div>
+            <pre><code>{article.code}</code></pre>
+          </div>
         )}
         <ProseView html={html} />
       </article>

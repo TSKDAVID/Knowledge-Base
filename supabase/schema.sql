@@ -135,3 +135,17 @@ grant usage on schema public to authenticated;
 grant select, update on public.profiles to authenticated;
 grant select, insert, update, delete on public.articles to authenticated;
 grant usage, select on all sequences in schema public to authenticated;
+
+-- 6. Sections (client work vs developer) and article kinds (guide vs code snippet)
+-- Safe to re-run. Existing articles become section='client', kind='guide'.
+alter table public.articles add column if not exists section text not null default 'client';
+alter table public.articles add column if not exists kind text not null default 'guide';
+alter table public.articles add column if not exists language text not null default '';
+alter table public.articles add column if not exists code text not null default '';
+
+alter table public.articles drop constraint if exists articles_section_check;
+alter table public.articles add constraint articles_section_check check (section in ('client', 'dev'));
+alter table public.articles drop constraint if exists articles_kind_check;
+alter table public.articles add constraint articles_kind_check check (kind in ('guide', 'snippet'));
+
+create index if not exists idx_articles_section_kind on public.articles (section, kind, updated_at desc);

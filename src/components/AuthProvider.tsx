@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase, type Profile } from "@/lib/supabase";
 import Logo from "./Logo";
+import { useMode } from "./ModeProvider";
 
 type AuthCtx = {
   user: User | null;
@@ -92,21 +93,53 @@ export function TopBar() {
   const { user, profile, signOut } = useAuth();
   const router = useRouter();
   const isActive = Boolean(user && profile?.active);
+  const { mode, sub, setMode } = useMode();
+  const pathname = usePathname();
+  const newHref =
+    mode === "dev" ? `/new?section=dev&kind=${sub === "snippets" ? "snippet" : "guide"}` : "/new?section=client&kind=guide";
+  const newLabel = mode === "dev" ? (sub === "snippets" ? "+ New snippet" : "+ New dev guide") : "+ New article";
 
   return (
     <header className="topbar">
       <Link href="/" className="brand" title="Back to search">
         <Logo />
         <span>
-          Knowledge Center<small>Shopify playbooks</small>
+          Knowledge Center<small>{mode === "dev" ? "Developer workspace" : "Client work playbooks"}</small>
         </span>
       </Link>
+      {isActive ? (
+        <div className="mode-toggle" role="tablist" aria-label="Workspace" data-active={mode}>
+          <span className="mode-thumb" aria-hidden="true" />
+          {(
+            [
+              ["client", "Client Work"],
+              ["dev", "Developer"],
+            ] as const
+          ).map(([m, label]) => (
+            <button
+              key={m}
+              type="button"
+              role="tab"
+              aria-selected={mode === m}
+              className={mode === m ? "on" : ""}
+              onClick={() => {
+                setMode(m);
+                if (pathname !== "/" && pathname !== "/index") router.push("/");
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <span />
+      )}
       <nav>
         {isActive && (
           <>
             <Link href="/">Search</Link>
             {profile?.role === "superadmin" && <Link href="/admin">Admin</Link>}
-            <Link href="/new" className="btn primary">+ New article</Link>
+            <Link href={newHref} className="btn primary">{newLabel}</Link>
             <button
               type="button"
               className="btn"

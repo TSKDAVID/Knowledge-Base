@@ -6,7 +6,27 @@ export const SHOPIFY_CATEGORIES = [
   "Migration & imports", "Performance & SEO", "Domains & email", "Access & permissions", "Client workflow", "Troubleshooting",
 ];
 
+export type Section = "client" | "dev";
+export type Kind = "guide" | "snippet";
+
+export const DEV_CATEGORIES = [
+  "Bug fixes", "Errors & debugging", "Setup & environment", "Liquid & themes", "Shopify APIs & apps",
+  "Frontend & CSS", "JavaScript", "Git & deployment", "Performance", "Tooling & CLI", "Backend & database", "How-to",
+];
+
+export const SNIPPET_LANGS = [
+  "liquid", "javascript", "typescript", "css", "html", "json", "graphql", "bash", "powershell", "python", "sql", "php", "ruby", "text",
+];
+
+export function categoriesFor(section: Section): string[] {
+  return section === "dev" ? DEV_CATEGORIES : SHOPIFY_CATEGORIES;
+}
+
 export type Article = {
+  section: Section;
+  kind: Kind;
+  language: string;
+  code: string;
   id: number;
   slug: string;
   title: string;
@@ -24,6 +44,10 @@ export type Article = {
 };
 
 export type ArticleInput = {
+  section?: Section;
+  kind?: Kind;
+  language?: string;
+  code?: string;
   title: string;
   summary?: string;
   category?: string;
@@ -107,6 +131,10 @@ function normalizeRow(r: Record<string, unknown>): Article {
       ? (JSON.parse(rawTags || "[]") as string[])
       : [];
   return {
+    section: r.section === "dev" ? "dev" : "client",
+    kind: r.kind === "snippet" ? "snippet" : "guide",
+    language: String(r.language ?? ""),
+    code: String(r.code ?? ""),
     id: Number(r.id),
     slug: String(r.slug ?? ""),
     title: String(r.title ?? ""),
@@ -124,20 +152,35 @@ function normalizeRow(r: Record<string, unknown>): Article {
   };
 }
 
-export async function listArticles(limit = 200): Promise<Article[]> {
-  const { data, error } = await supabase
-    .from("articles")
-    .select("*")
-    .order("updated_at", { ascending: false })
-    .limit(limit);
-  if (error) throw error;
-  return (data ?? []).map((r) => normalizeRow(r as Record<string, unknown>));
+const LIST_COLUMNS =
+  "id,slug,title,summary,category,admin_path,requires,access_level,access_notes,tags,text,section,kind,language,code,created_at,updated_at";
+let cache: Article[] | null = null;
+export function invalidateArticles() {
+  cache = null;
 }
 
-export async function listCategories(): Promise<string[]> {
-  const { data } = await supabase.from("articles").select("category");
-  const custom = (data ?? []).map((r) => String(r.category ?? "")).filter(Boolean);
-  return [...new Set([...SHOPIFY_CATEGORIES, ...custom])];
+// Lists everything except the heavy html column (it can contain base64 images). Cached until a save/delete.
+export async function listArticles(force = false): Promise<Article[]> {
+  if (cache && !force) return cache;
+  const { data, error } = await supabase
+    .from("articles")
+    .select(LIST_COLUMNS)
+    .order("updated_at", { ascending: false })
+    .limit(2000);
+  if (error) throw error;
+  cache = (data ?? []).map((r) => normalizeRow(r as Record<string, unknown>));
+  return cache;
+}
+
+export function customCategories(all: Article[], section: Section): string[] {
+  const custom = all.filter((a) => a.section === section).map((a) => a.category).filter(Boolean);
+  return [...new Set([...categoriesFor(section), ...custom])];
+}
+
+export async function listCategories(section: Section = "client"): Promise<string[]> {
+  const all = await listArticles();
+  const custom = all.filter((a) => a.section === section).map((a) => a.category).filter(Boolean);
+  return [...new Set([...categoriesFor(section), ...custom])];
 }
 
 export async function getArticleBySlug(slug: string): Promise<Article | null> {
@@ -165,7 +208,13 @@ export async function saveArticle(input: ArticleInput, id?: number): Promise<Art
   const slug = await uniqueSlug(title, id);
   const now = new Date().toISOString();
 
+  const section: Section = input.section === "dev" ? "dev" : "client";
+  const kind: Kind = section === "dev" && input.kind === "snippet" ? "snippet" : "guide";
   const payload = {
+    section,
+    kind,
+    language: (input.language ?? "").trim(),
+    code: input.code ?? "",
     slug,
     title,
     summary: (input.summary ?? "").trim(),
@@ -183,6 +232,7 @@ export async function saveArticle(input: ArticleInput, id?: number): Promise<Art
   if (id !== undefined) {
     const { data, error } = await supabase.from("articles").update(payload).eq("id", id).select().single();
     if (error) throw error;
+    invalidateArticles();
     return normalizeRow(data as Record<string, unknown>);
   }
 
@@ -193,12 +243,14 @@ export async function saveArticle(input: ArticleInput, id?: number): Promise<Art
     .select()
     .single();
   if (error) throw error;
+  invalidateArticles();
   return normalizeRow(data as Record<string, unknown>);
 }
 
 export async function deleteArticle(id: number): Promise<void> {
   const { error } = await supabase.from("articles").delete().eq("id", id);
   if (error) throw error;
+  invalidateArticles();
 }
 
 export function fileToDataUrl(file: File): Promise<string> {

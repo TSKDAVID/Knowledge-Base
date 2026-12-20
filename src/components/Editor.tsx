@@ -17,10 +17,10 @@ import { TextStyle } from "@tiptap/extension-text-style";
 import { Color } from "@tiptap/extension-color";
 import { Callout, UILabel, Scenario, ScenarioSummary } from "./extensions";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
-import { fileToDataUrl, saveArticle } from "@/lib/storage";
+import { useEffect, useRef, useState } from "react";
+import { SNIPPET_LANGS, fileToDataUrl, saveArticle, type Kind, type Section } from "@/lib/storage";
 
-type Initial = { id: number; title: string; summary: string; category: string; admin_path: string; requires: string; access_level: string; access_notes: string; tags: string[]; html: string };
+type Initial = { id: number; section: Section; kind: Kind; language: string; code: string; title: string; summary: string; category: string; admin_path: string; requires: string; access_level: string; access_notes: string; tags: string[]; html: string };
 
 const ACCESS_LEVELS = [
   "No special access", "Staff account (limited permissions)", "Staff with full permissions", "Store owner only",
@@ -37,6 +37,16 @@ const TEMPLATE = `<h2>Client request</h2><p>What exactly did the client ask for?
 <h2>QA checklist</h2><ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>Desktop and mobile</p></li><li data-type="taskItem" data-checked="false"><p>Theme editor still works</p></li></ul>
 <h2>Handoff to client</h2><p>What to tell the client once it is done, and what they should not touch.</p>
 <h2>Related</h2><ul><li><p>Links to docs or related articles</p></li></ul>`;
+
+const DEV_TEMPLATE = `<h2>Problem</h2><p>What is broken or what needs to be set up? Include the exact error message if there is one.</p>
+<h2>Cause</h2><p>Why it happens.</p>
+<h2>Fix</h2><ol><li><p>…</p></li></ol>
+<div data-callout="warning" class="callout callout-warning"><p>Watch out for…</p></div>
+<h2>Verify</h2><ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>How to confirm it is fixed</p></li></ul>
+<h2>Related</h2><ul><li><p>Links, docs, related guides</p></li></ul>`;
+const SNIPPET_TEMPLATE = `<h2>When to use it</h2><p>Where this goes and what problem it solves.</p>
+<h2>How it works</h2><p>A short explanation of the important lines.</p>
+<h2>Variants</h2><p>Optional: extra versions of the code. Use a code block for each.</p>`;
 
 function Btn({ on, active, title, children, disabled }: { on: () => void; active?: boolean; title: string; children: React.ReactNode; disabled?: boolean }) {
   return <button type="button" title={title} disabled={disabled} className={`tb ${active ? "active" : ""}`} onMouseDown={(e) => e.preventDefault()} onClick={on}>{children}</button>;
@@ -130,8 +140,25 @@ function Toolbar({ ed, upload }: { ed: TipTap; upload: () => void }) {
   );
 }
 
-export default function Editor({ article, categories }: { article?: Initial; categories: string[] }) {
+export default function Editor({
+  article,
+  categories,
+  section: sectionProp = "client",
+  kind: kindProp = "guide",
+}: {
+  article?: Initial;
+  categories: string[];
+  section?: Section;
+  kind?: Kind;
+}) {
   const router = useRouter();
+  const section: Section = article?.section ?? sectionProp;
+  const kind: Kind = article?.kind ?? kindProp;
+  const isDev = section === "dev";
+  const isSnippet = kind === "snippet";
+  const [language, setLanguage] = useState(article?.language || "javascript");
+  const [code, setCode] = useState(article?.code ?? "");
+  const [dirty, setDirty] = useState(false);
   const [title, setTitle] = useState(article?.title ?? "");
   const [summary, setSummary] = useState(article?.summary ?? "");
   const [category, setCategory] = useState(article?.category ?? "");
@@ -156,7 +183,8 @@ export default function Editor({ article, categories }: { article?: Initial; cat
       TaskList, TaskItem.configure({ nested: true }),
       Placeholder.configure({ placeholder: "Write the steps. Paste or drop screenshots straight in." }),
     ],
-    content: article?.html ?? TEMPLATE,
+    content: article?.html ?? (isSnippet ? SNIPPET_TEMPLATE : isDev ? DEV_TEMPLATE : TEMPLATE),
+    onUpdate: () => setDirty(true),
     editorProps: {
       attributes: { class: "prose editor-area" },
       handleDOMEvents: { click: (_v, e) => { if ((e.target as HTMLElement).closest("summary")) e.preventDefault(); return false; } },
@@ -185,10 +213,15 @@ export default function Editor({ article, categories }: { article?: Initial; cat
   async function save() {
     if (!ed) return;
     if (!title.trim()) { setError("Please add a title."); return; }
+    if (isSnippet && !code.trim()) { setError("Paste the main code first, that is what the Copy button copies."); return; }
     setSaving(true); setError("");
     try {
       const saved = await saveArticle(
         {
+          section,
+          kind,
+          language: isSnippet ? language : "",
+          code: isSnippet ? code : "",
           title,
           summary,
           category,
@@ -201,6 +234,7 @@ export default function Editor({ article, categories }: { article?: Initial; cat
         },
         article?.id,
       );
+      setDirty(false);
       router.push(`/article?slug=${encodeURIComponent(saved.slug)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save article.");
@@ -208,26 +242,82 @@ export default function Editor({ article, categories }: { article?: Initial; cat
     }
   }
 
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void saveRef.current();
+      }
+    };
+    const onLeave = (e: BeforeUnloadEvent) => {
+      if (dirtyRef.current) e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("beforeunload", onLeave);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("beforeunload", onLeave);
+    };
+  }, []);
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirty;
+
+  const noun = isSnippet ? "snippet" : isDev ? "dev guide" : "article";
+  const touch = <T,>(set: (v: T) => void) => (v: T) => { set(v); setDirty(true); };
+
   return (
-    <div className="container narrow">
+    <div className={`container narrow editor-page ${isSnippet ? "editor-snippet" : ""}`}>
       <div className="editor-head">
-        <h1 className="page-title">{article ? "Edit article" : "New article"}</h1>
+        <h1 className="page-title">{article ? `Edit ${noun}` : `New ${noun}`}</h1>
         <div className="actions">
           <button className="btn" onClick={() => router.back()}>Cancel</button>
-          <button className="btn primary" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save article"}</button>
+          <button className="btn primary" onClick={save} disabled={saving} title="Ctrl+S">{saving ? "Saving…" : `Save ${noun}`}</button>
         </div>
       </div>
       {error && <div className="error">{error}</div>}
-      <input className="title-input" placeholder="Title, e.g. How to add a custom font to a client's theme" value={title} onChange={(e) => setTitle(e.target.value)} />
-      <textarea className="summary-input" rows={2} placeholder="One or two sentences: when should someone use this article? (improves search)" value={summary} onChange={(e) => setSummary(e.target.value)} />
+      <input className="title-input" placeholder={isSnippet ? "Title, e.g. Fetch cart JSON with async/await" : isDev ? "Title, e.g. Fix: Liquid error 'undefined method' in collection template" : "Title, e.g. How to add a custom font to a client's theme"} value={title} onChange={(e) => touch(setTitle)(e.target.value)} />
+      <textarea className="summary-input" rows={2} placeholder={isSnippet ? "What does this code do, in one or two sentences? (shown in search results, improves search)" : "One or two sentences: when should someone use this article? (improves search)"} value={summary} onChange={(e) => touch(setSummary)(e.target.value)} />
+      {isSnippet && (
+        <div className="code-editor">
+          <div className="code-editor-bar">
+            <strong>Main code <small>(this is what the Copy button on search results copies)</small></strong>
+            <select value={language} onChange={(e) => touch(setLanguage)(e.target.value)} aria-label="Language">
+              {SNIPPET_LANGS.map((l) => <option key={l}>{l}</option>)}
+            </select>
+          </div>
+          <textarea
+            className="code-input"
+            spellCheck={false}
+            value={code}
+            rows={Math.min(28, Math.max(10, code.split("\n").length + 2))}
+            placeholder="Paste your code here"
+            onChange={(e) => touch(setCode)(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Tab") {
+                e.preventDefault();
+                const t = e.currentTarget;
+                const { selectionStart: a, selectionEnd: b } = t;
+                const next = code.slice(0, a) + "  " + code.slice(b);
+                setCode(next);
+                setDirty(true);
+                requestAnimationFrame(() => { t.selectionStart = t.selectionEnd = a + 2; });
+              }
+            }}
+          />
+        </div>
+      )}
       <div className="fields">
-        <label>Category<input list="cats" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="e.g. Liquid & sections" />
-          <datalist id="cats">{categories.map((c) => <option key={c} value={c} />)}</datalist></label>
-        <label>Tags (comma separated)<input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="liquid, dawn, metafields" /></label>
-        <label>Where in the Shopify admin<input value={adminPath} onChange={(e) => setAdminPath(e.target.value)} placeholder="Online Store > Themes > Edit code" /></label>
-        <label>Requires / applies to<input value={requires} onChange={(e) => setRequires(e.target.value)} placeholder="Shopify Plus, OS 2.0 theme, Partner/collaborator access…" /></label>
+        {!isSnippet && (
+          <label>Category<input list="cats" value={category} onChange={(e) => touch(setCategory)(e.target.value)} placeholder={isDev ? "e.g. Bug fixes" : "e.g. Liquid & sections"} />
+            <datalist id="cats">{categories.map((c) => <option key={c} value={c} />)}</datalist></label>
+        )}
+        <label>Tags (comma separated)<input value={tags} onChange={(e) => touch(setTags)(e.target.value)} placeholder={isDev ? "liquid, cart, ajax" : "liquid, dawn, metafields"} /></label>
+        {!isDev && <label>Where in the Shopify admin<input value={adminPath} onChange={(e) => touch(setAdminPath)(e.target.value)} placeholder="Online Store > Themes > Edit code" /></label>}
+        <label>{isSnippet ? "Works with / needs" : "Requires / applies to"}<input value={requires} onChange={(e) => touch(setRequires)(e.target.value)} placeholder={isDev ? "Dawn 15+, Node 20, Shopify CLI 3…" : "Shopify Plus, OS 2.0 theme, Partner/collaborator access…"} /></label>
       </div>
-      <div className="access-box">
+      {!isDev && <div className="access-box">
         <label>Access / permission required
           <select value={accessLevel} onChange={(e) => setAccessLevel(e.target.value)}>
             <option value="">Not specified</option>
@@ -238,15 +328,15 @@ export default function Editor({ article, categories }: { article?: Initial; cat
           <textarea rows={2} value={accessNotes} onChange={(e) => setAccessNotes(e.target.value)}
             placeholder="e.g. Needs Themes + Settings permissions. Without admin access you can't edit code; ask the client to add you or send a collaborator request." />
         </label>
-      </div>
+      </div>}
       <div className="format-guide">
-        <strong>How to format this article</strong>
+        <strong>{isSnippet ? "Notes below the code (optional)" : `How to format this ${noun}`}</strong>
         <ul>
-          <li><span className="fg-pill section">Section (H2)</span> main parts of the playbook</li>
-          <li><span className="fg-pill steps">1. Steps</span> numbered how-to actions</li>
+          <li><span className="fg-pill section">Section (H2)</span> {isSnippet ? "when to use / how it works" : "main parts of the playbook"}</li>
+          {!isSnippet && <li><span className="fg-pill steps">1. Steps</span> numbered how-to actions</li>}
           <li><span className="fg-pill tip">Tip / Warning</span> callouts for advice or risks</li>
-          <li><span className="fg-pill ui">UI label</span> Shopify button or menu names</li>
-          <li><span className="fg-pill code">Code</span> Liquid, CSS, or file names</li>
+          {!isDev && <li><span className="fg-pill ui">UI label</span> Shopify button or menu names</li>}
+          <li><span className="fg-pill code">Code block</span> {isSnippet ? "extra variants, each gets its own Copy button" : "commands, Liquid, CSS, or file names"}</li>
         </ul>
       </div>
       {ed && <Toolbar ed={ed} upload={() => fileRef.current?.click()} />}
