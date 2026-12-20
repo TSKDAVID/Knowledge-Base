@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef } from "react";
-import { highlightCode } from "@/lib/highlight";
+import { highlightCode, resolveLang } from "@/lib/highlight";
 import { copyText } from "./CopyButton";
 
 export default function ProseView({ html }: { html: string }) {
@@ -11,9 +11,9 @@ export default function ProseView({ html }: { html: string }) {
     root.querySelectorAll("pre").forEach((pre) => {
       if (pre.parentElement?.classList.contains("code-wrap")) return;
       const codeEl = pre.querySelector("code");
-      const lang = codeEl?.className.match(/language-([\w-]+)/)?.[1] ?? "";
       const source = pre.textContent ?? "";
-      if (codeEl && lang) codeEl.innerHTML = highlightCode(source, lang);
+      const lang = resolveLang(codeEl?.className.match(/language-([\w-]+)/)?.[1], source);
+      if (codeEl) codeEl.innerHTML = highlightCode(source, lang);
       const wrap = document.createElement("div");
       wrap.className = "code-wrap";
       const bar = document.createElement("div");

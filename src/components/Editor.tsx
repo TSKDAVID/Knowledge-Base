@@ -15,8 +15,8 @@ import TaskItem from "@tiptap/extension-task-item";
 import Placeholder from "@tiptap/extension-placeholder";
 import { TextStyle } from "@tiptap/extension-text-style";
 import { Color } from "@tiptap/extension-color";
-import { Callout, UILabel, Scenario, ScenarioSummary, FontSize } from "./extensions";
-import { highlightCode } from "@/lib/highlight";
+import { Callout, UILabel, Scenario, ScenarioSummary, FontSize, CodeHighlight } from "./extensions";
+import { LANG_OPTIONS, getDefaultLang, highlightCode, setDefaultLang } from "@/lib/highlight";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { SNIPPET_LANGS, categoriesFor, fileToDataUrl, saveArticle, type Kind, type Section } from "@/lib/storage";
@@ -27,8 +27,6 @@ const ACCESS_LEVELS = [
   "No special access", "Staff account (limited permissions)", "Staff with full permissions", "Store owner only",
   "Collaborator access", "Shopify Partner / Dev Dashboard", "Shopify Plus / organization admin", "Third-party app access",
 ];
-const LANGS = ["liquid", "json", "css", "javascript", "html", "graphql", "bash", "text"];
-
 const TEMPLATE = `<h2>Client request</h2><p>What exactly did the client ask for? Paste their wording if useful.</p>
 <h2>Questions to ask the client</h2><ul><li><p>Which store, theme and theme version?</p></li><li><p>Is there a staging or duplicate theme? Who approves changes?</p></li></ul>
 <h2>Access needed</h2><ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>Collaborator or staff access with the right permissions</p></li><li data-type="taskItem" data-checked="false"><p>Backup: duplicate the live theme</p></li></ul>
@@ -55,6 +53,7 @@ function Btn({ on, active, title, children, disabled }: { on: () => void; active
 
 function Toolbar({ ed, upload }: { ed: TipTap; upload: () => void }) {
   const c = () => ed.chain().focus();
+  const [defLang, setDefLang] = useState(getDefaultLang);
   const setLink = () => {
     const prev = ed.getAttributes("link").href as string | undefined;
     const url = window.prompt("Link URL (leave empty to remove)", prev ?? "https://");
@@ -93,9 +92,9 @@ function Toolbar({ ed, upload }: { ed: TipTap; upload: () => void }) {
         <Btn title="Highlight important text" active={ed.isActive("highlight")} on={() => c().toggleHighlight().run()}>Highlight</Btn>
         <Btn title="Inline code (file names, Liquid tags)" active={ed.isActive("code")} on={() => c().toggleCode().run()}>{"Code"}</Btn>
         <select
-          title="Font size (stays until you press Enter)"
+          title="Font size. In text it stays until you press Enter; inside a code block it sizes the whole block."
           aria-label="Font size"
-          value={(ed.getAttributes("textStyle").fontSize as string) || ""}
+          value={((ed.isActive("codeBlock") ? ed.getAttributes("codeBlock").fontSize : ed.getAttributes("textStyle").fontSize) as string) || ""}
           onChange={(e) => {
             const v = e.target.value;
             const chain = c() as unknown as { setFontSize: (s: string) => { run: () => void }; unsetFontSize: () => { run: () => void } };
@@ -116,11 +115,35 @@ function Toolbar({ ed, upload }: { ed: TipTap; upload: () => void }) {
         <Btn title="Numbered steps (best for how-tos)" active={ed.isActive("orderedList")} on={() => c().toggleOrderedList().run()}>1. Steps</Btn>
         <Btn title="Checklist" active={ed.isActive("taskList")} on={() => c().toggleTaskList().run()}>☑ Checklist</Btn>
         <Btn title="Quote / client wording" active={ed.isActive("blockquote")} on={() => c().toggleBlockquote().run()}>Quote</Btn>
-        <Btn title="Code block" active={ed.isActive("codeBlock")} on={() => c().toggleCodeBlock().run()}>Code block</Btn>
-        {ed.isActive("codeBlock") && (
-          <select title="Code language" value={(ed.getAttributes("codeBlock").language as string) || "text"} onChange={(e) => c().updateAttributes("codeBlock", { language: e.target.value }).run()}>
-            {LANGS.map((l) => <option key={l}>{l}</option>)}
+        <Btn title="Code block (uses your default language)" active={ed.isActive("codeBlock")} on={() => c().toggleCodeBlock({ language: defLang }).run()}>Code block</Btn>
+      </div>
+
+      <div className="tb-group">
+        <span className="tb-label">Code</span>
+        <label className="tb-select" title="Language used for every new code block">
+          Default language
+          <select
+            value={defLang}
+            onChange={(e) => {
+              setDefLang(e.target.value);
+              setDefaultLang(e.target.value);
+              ed.view.dispatch(ed.state.tr.setMeta("rehl", true));
+            }}
+          >
+            {LANG_OPTIONS.map((l) => <option key={l}>{l}</option>)}
           </select>
+        </label>
+        {ed.isActive("codeBlock") && (
+          <label className="tb-select" title="Language of the code block you are in">
+            This block
+            <select
+              value={(ed.getAttributes("codeBlock").language as string) || "auto"}
+              onChange={(e) => c().updateAttributes("codeBlock", { language: e.target.value === "auto" ? null : e.target.value }).run()}
+            >
+              <option value="auto">auto-detect</option>
+              {LANG_OPTIONS.map((l) => <option key={l}>{l}</option>)}
+            </select>
+          </label>
         )}
       </div>
 
@@ -172,7 +195,7 @@ export default function Editor({
   const initialSection: Section = article?.section ?? sectionProp;
   const isDev = section === "dev";
   const isSnippet = kind === "snippet";
-  const [language, setLanguage] = useState(article?.language || "javascript");
+  const [language, setLanguage] = useState(article?.language || getDefaultLang());
   const [code, setCode] = useState(article?.code ?? "");
   const [dirty, setDirty] = useState(false);
   const [title, setTitle] = useState(article?.title ?? "");
@@ -191,7 +214,7 @@ export default function Editor({
     immediatelyRender: false,
     extensions: [
       StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: false, underline: false }),
-      Callout, UILabel, Scenario, ScenarioSummary, FontSize, Underline, Highlight, TextStyle, Color,
+      Callout, UILabel, Scenario, ScenarioSummary, FontSize, CodeHighlight, Underline, Highlight, TextStyle, Color,
       Link.configure({ openOnClick: false, autolink: true }),
       Image,
       TextAlign.configure({ types: ["heading", "paragraph"] }),

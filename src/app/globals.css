@@ -368,3 +368,7 @@ html[data-theme="dark"] .prose img { border-color: var(--border); box-shadow: no
 .code-stack .code-input::placeholder { color: #8b93b5; }
 .code-stack .code-input::selection { background: rgba(124,58,237,.45); color: transparent; }
 .snippet-main pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+
+.tb-select { display: inline-flex; align-items: center; gap: 6px; font: 600 12px var(--sans); color: var(--muted); margin-right: 8px; }
+.editor-area pre { color: #d4d4d4; font-size: var(--code-size); line-height: 1.65; }
+.editor-area pre code { color: inherit; background: none; padding: 0; font-size: inherit; }

@@ -1,7 +1,9 @@
 import { Node, Mark, mergeAttributes } from "@tiptap/core";
 
 import { Extension } from "@tiptap/core";
-import { Plugin } from "@tiptap/pm/state";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Prism, grammarFor, resolveLang } from "@/lib/highlight";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -18,6 +20,17 @@ export const FontSize = Extension.create({
   addGlobalAttributes() {
     return [
       {
+        // Code blocks cannot hold marks, so their size is stored on the block itself.
+        types: ["codeBlock"],
+        attributes: {
+          fontSize: {
+            default: null,
+            parseHTML: (el) => (el as HTMLElement).style.fontSize || null,
+            renderHTML: (a) => (a.fontSize ? { style: `font-size: ${a.fontSize}` } : {}),
+          },
+        },
+      },
+      {
         types: ["textStyle"],
         attributes: {
           fontSize: {
@@ -31,8 +44,14 @@ export const FontSize = Extension.create({
   },
   addCommands() {
     return {
-      setFontSize: (size) => ({ chain }) => chain().setMark("textStyle", { fontSize: size }).run(),
-      unsetFontSize: () => ({ chain }) => chain().setMark("textStyle", { fontSize: null }).removeEmptyTextStyle().run(),
+      setFontSize: (size) => ({ chain, editor }) =>
+        editor.isActive("codeBlock")
+          ? chain().updateAttributes("codeBlock", { fontSize: size }).run()
+          : chain().setMark("textStyle", { fontSize: size }).run(),
+      unsetFontSize: () => ({ chain, editor }) =>
+        editor.isActive("codeBlock")
+          ? chain().updateAttributes("codeBlock", { fontSize: null }).run()
+          : chain().setMark("textStyle", { fontSize: null }).removeEmptyTextStyle().run(),
     };
   },
   addProseMirrorPlugins() {
@@ -53,6 +72,53 @@ export const FontSize = Extension.create({
           const hasOther = Object.values(cleaned).some(Boolean);
           return newState.tr.setStoredMarks(hasOther ? [...rest, type.create(cleaned)] : rest);
         },
+      }),
+    ];
+  },
+});
+
+/** Live syntax coloring inside code blocks while editing (same colors as the reader). */
+const hlKey = new PluginKey("codeHighlight");
+type PNode = import("@tiptap/pm/model").Node;
+function buildHighlights(doc: PNode): DecorationSet {
+  const decos: Decoration[] = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name !== "codeBlock") return;
+    const text = node.textContent;
+    const g = grammarFor(resolveLang(node.attrs.language as string | null, text));
+    if (!g || !text) return false;
+    const walk = (tokens: (string | Prism.Token)[], start: number): number => {
+      let at = start;
+      for (const t of tokens) {
+        if (typeof t === "string") {
+          at += t.length;
+          continue;
+        }
+        const len = (t as { length: number }).length;
+        const alias = Array.isArray(t.alias) ? t.alias : t.alias ? [t.alias] : [];
+        decos.push(Decoration.inline(at, at + len, { class: ["token", t.type, ...alias].join(" ") }));
+        if (Array.isArray(t.content)) walk(t.content, at);
+        else if (typeof t.content !== "string") walk([t.content as Prism.Token], at);
+        at += len;
+      }
+      return at;
+    };
+    walk(Prism.tokenize(text, g.grammar), pos + 1);
+    return false;
+  });
+  return DecorationSet.create(doc, decos);
+}
+export const CodeHighlight = Extension.create({
+  name: "codeHighlight",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: hlKey,
+        state: {
+          init: (_c, { doc }) => buildHighlights(doc),
+          apply: (tr, old) => (tr.docChanged || tr.getMeta("rehl") ? buildHighlights(tr.doc) : old),
+        },
+        props: { decorations: (state) => hlKey.getState(state) },
       }),
     ];
   },
