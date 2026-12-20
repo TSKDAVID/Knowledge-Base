@@ -126,6 +126,31 @@ function snippetFor(content: string, q: string[]) {
   return best.length > 220 ? best.slice(0, 220) + "…" : best;
 }
 
+type Indexed = { article: Article; len: number; fields: { counts: Map<string, number>; weight: number }[] };
+const indexCache = new WeakMap<Article, Indexed>();
+function indexFor(article: Article): Indexed {
+  let hit = indexCache.get(article);
+  if (hit) return hit;
+  const defs: [string, number][] = [
+    [article.title, 4],
+    [article.tags.join(" ") + " " + article.category + " " + article.language, 3],
+    [article.summary + " " + article.admin_path, 2],
+    [article.text, 1],
+    [article.code, 1.5],
+  ];
+  let len = 0;
+  const fields = defs.map(([text, weight]) => {
+    const counts = new Map<string, number>();
+    for (const t of tokens(text)) {
+      counts.set(t, (counts.get(t) ?? 0) + 1);
+      len++;
+    }
+    return { counts, weight };
+  });
+  hit = { article, len, fields };
+  indexCache.set(article, hit);
+  return hit;
+}
 // Pure-JS BM25-style keyword search with Shopify synonyms, prefix matching, and typo tolerance.
 export function searchArticles(
   query: string,
@@ -140,34 +165,34 @@ export function searchArticles(
     return articles.slice(0, limit).map((a) => toHit(a, a.summary, 0));
   }
 
-  const qt = expandQuery(q);
-  if (qt.length === 0) return [];
+  const qraw = [...new Set(rawTokens(q).flatMap((w) => [w, ...(SYNONYMS[w] ?? [])]))];
+  if (qraw.length === 0) return [];
+  const qt = qraw.map(stem);
+  const lastRaw = rawTokens(q).slice(-1)[0];
 
-  const docs = articles.map((article) => {
-    const fields = [
-      { tokens: tokens(article.title), weight: 4 },
-      { tokens: tokens(article.tags.join(" ") + " " + article.category + " " + article.language), weight: 3 },
-      { tokens: tokens(article.summary + " " + article.admin_path), weight: 2 },
-      { tokens: tokens(article.text), weight: 1 },
-      { tokens: tokens(article.code), weight: 1.5 },
-    ];
-    return { article, fields, len: fields.reduce((n, f) => n + f.tokens.length, 0) };
-  });
+  const docs = articles.map((article) => indexFor(article));
 
   const N = docs.length || 1;
   const avg = docs.reduce((n, d) => n + d.len, 0) / N || 1;
   const scores = new Map<number, number>();
-  const sets = docs.map((d) => d.fields.map((f) => new Set(f.tokens)));
 
-  for (const t of new Set(qt)) {
+  for (const r of qraw) {
+    const s = stem(r);
+    const typoOk = r.length >= 5;
+    // The word being typed (last one) and synonyms/typos are matched loosely; everything else must be a clean prefix/stem.
     const matches = (w: string) =>
-      w === t || (t.length >= 3 && w.startsWith(t)) || (t.length >= 5 && w.length >= 5 && editDistance(w, t) <= 1);
-    const tf = docs.map((d, i) => {
+      w === s ||
+      w === r ||
+      (r.length >= 2 && w.startsWith(r)) ||
+      (s.length >= 2 && w.startsWith(s)) ||
+      (r.length >= 3 && w.includes(r)) ||
+      (typoOk && w.length >= 5 && editDistance(w, s) <= 1);
+    void lastRaw;
+    const tf = docs.map((d) => {
       let f = 0;
-      d.fields.forEach((fl, k) => {
-        if (sets[i][k].size === 0) return;
+      d.fields.forEach((fl) => {
         let c = 0;
-        for (const w of fl.tokens) if (matches(w)) c++;
+        for (const [w, n] of fl.counts) if (matches(w)) c += n;
         f += c * fl.weight;
       });
       return f;
