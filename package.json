@@ -26,7 +26,9 @@
     "@tiptap/pm": "^3.35.2",
     "@tiptap/react": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
+    "@types/prismjs": "^1.26.6",
     "next": "^15.5.29",
+    "prismjs": "^1.30.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

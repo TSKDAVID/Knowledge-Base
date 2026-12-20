@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useRef } from "react";
+import { highlightCode } from "@/lib/highlight";
+import { copyText } from "./CopyButton";
 
 export default function ProseView({ html }: { html: string }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -8,7 +10,10 @@ export default function ProseView({ html }: { html: string }) {
     if (!root) return;
     root.querySelectorAll("pre").forEach((pre) => {
       if (pre.parentElement?.classList.contains("code-wrap")) return;
-      const lang = pre.querySelector("code")?.className.match(/language-(\w+)/)?.[1] ?? "";
+      const codeEl = pre.querySelector("code");
+      const lang = codeEl?.className.match(/language-([\w-]+)/)?.[1] ?? "";
+      const source = pre.textContent ?? "";
+      if (codeEl && lang) codeEl.innerHTML = highlightCode(source, lang);
       const wrap = document.createElement("div");
       wrap.className = "code-wrap";
       const bar = document.createElement("div");
@@ -16,10 +21,17 @@ export default function ProseView({ html }: { html: string }) {
       const label = document.createElement("span");
       label.textContent = lang && lang !== "text" ? lang : "code";
       const btn = document.createElement("button");
-      btn.type = "button"; btn.textContent = "Copy";
+      btn.type = "button";
+      btn.className = "copy-btn on-dark";
+      btn.textContent = "Copy";
       btn.onclick = async () => {
-        await navigator.clipboard.writeText(pre.textContent ?? "");
-        btn.textContent = "Copied"; setTimeout(() => (btn.textContent = "Copy"), 1500);
+        await copyText(source);
+        btn.textContent = "✓ Copied";
+        btn.classList.add("done");
+        setTimeout(() => {
+          btn.textContent = "Copy";
+          btn.classList.remove("done");
+        }, 1500);
       };
       bar.append(label, btn);
       pre.replaceWith(wrap);

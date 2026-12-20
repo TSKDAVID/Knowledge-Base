@@ -7,6 +7,8 @@ import { getArticleBySlug, withHeadingIds, type Article } from "@/lib/storage";
 import ProseView from "@/components/ProseView";
 import DeleteButton from "@/components/DeleteButton";
 import CopyButton from "@/components/CopyButton";
+import SizeControls from "@/components/SizeControls";
+import { highlightCode } from "@/lib/highlight";
 import { useMode } from "@/components/ModeProvider";
 
 function ArticleContent() {
@@ -117,6 +119,7 @@ function ArticleContent() {
           <div className="actions">
             <Link href={`/edit?slug=${encodeURIComponent(article.slug)}`} className="btn">Edit</Link>
             <DeleteButton id={article.id} />
+            <span className="size-group">Text <SizeControls what="text" /> Code <SizeControls what="code" /></span>
           </div>
         </header>
         {toc.length >= 3 && (
@@ -133,9 +136,12 @@ function ArticleContent() {
           <div className="snippet-main">
             <div className="snippet-bar">
               <span>{article.language || "code"} · {article.code.split("\n").length} lines</span>
-              <CopyButton text={article.code} label="Copy code" />
+              <span className="bar-right">
+                <SizeControls what="code" />
+                <CopyButton text={article.code} label="Copy code" />
+              </span>
             </div>
-            <pre><code>{article.code}</code></pre>
+            <pre><code className="hl" dangerouslySetInnerHTML={{ __html: highlightCode(article.code, article.language) }} /></pre>
           </div>
         )}
         <ProseView html={html} />

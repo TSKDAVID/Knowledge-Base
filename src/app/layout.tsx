@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { AuthProvider, TopBar } from "@/components/AuthProvider";
 import { MODE_BOOT_SCRIPT, ModeProvider } from "@/components/ModeProvider";
 import { THEME_BOOT_SCRIPT, ThemeProvider } from "@/components/ThemeProvider";
+import { SizeBoot } from "@/components/SizeControls";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -17,6 +18,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body>
         <ThemeProvider>
+          <SizeBoot />
           <AuthProvider>
             <ModeProvider>
               <TopBar />

@@ -321,3 +321,50 @@ html[data-theme="dark"] .prose img { border-color: var(--border); box-shadow: no
 .type-opt.client.on { background: linear-gradient(135deg, #14b8a6, #0f766e); }
 .type-opt.dev.on { background: linear-gradient(135deg, #6366f1, #4338ca); }
 .type-opt.snippet.on { background: linear-gradient(135deg, #a855f7, #6d28d9); }
+
+/* ===== Code readability: VS Code style colors, bigger code, uniform copy buttons ===== */
+:root { --prose-size: 18.5px; --code-size: 16px; }
+.prose { font-size: var(--prose-size); }
+.prose pre, .snippet-main pre, .code-hl-layer, .code-input { font-size: var(--code-size); line-height: 1.65; }
+.code-preview { font-size: calc(var(--code-size) - 1.5px); line-height: 1.6; }
+.prose pre code, .snippet-main code, .code-preview code, .code-hl-layer code { font-size: inherit; }
+.hl, .prose pre code, .snippet-main pre, .code-preview { color: #d4d4d4; }
+.token.comment, .token.prolog, .token.doctype, .token.cdata { color: #6a9955; font-style: italic; }
+.token.punctuation { color: #d4d4d4; }
+.token.delimiter { color: #da70d6; }
+.token.tag, .token.boolean, .token.constant, .token.symbol, .token.deleted { color: #569cd6; }
+.token.keyword, .token.atrule, .token.control { color: #c586c0; }
+.token.number, .token.unit { color: #b5cea8; }
+.token.string, .token.char, .token.attr-value, .token.attr-value .punctuation, .token.template-string { color: #ce9178; }
+.token.property, .token.attr-name, .token.variable, .token.parameter, .token.object, .token.selector .token.class, .token.selector .token.id { color: #9cdcfe; }
+.token.function, .token.method { color: #dcdcaa; }
+.token.class-name, .token.builtin, .token.namespace, .token.entity { color: #4ec9b0; }
+.token.operator { color: #d4d4d4; }
+.token.regex, .token.important, .token.inserted { color: #d16969; }
+.token.selector { color: #d7ba7d; }
+.token.url { color: #ce9178; text-decoration: underline; }
+.token.bold { font-weight: 700; }
+.token.italic { font-style: italic; }
+.language-liquid .token.keyword, .hl .token.keyword { color: #569cd6; }
+.hl .token.control, .hl .token.keyword.module, .hl .token.keyword.control-flow { color: #c586c0; }
+
+.copy-btn, .snippet-bar .copy-btn, .code-bar .copy-btn, .result-copy { font: 600 13.75px/1.2 var(--sans); padding: 7px 14px; min-width: 100px; text-align: center; border-radius: 8px; }
+.copy-btn.on-dark { background: #3b4260; color: #fff; border: 1px solid #4a5280; }
+.copy-btn.on-dark:hover { background: #4a5280; color: #fff; }
+.copy-btn.done, .code-bar .copy-btn.done, .snippet-bar .copy-btn.done { background: #16a34a; border-color: #16a34a; color: #fff; }
+.code-bar { font-size: 12.5px; }
+.bar-right { display: inline-flex; align-items: center; gap: 12px; }
+
+.size-ctl { display: inline-flex; align-items: center; gap: 2px; background: rgba(127,127,127,.14); border-radius: 8px; padding: 2px; font: 600 12px var(--sans); }
+.size-ctl button { border: 0; background: transparent; color: inherit; font: 700 12.5px var(--sans); padding: 4px 8px; border-radius: 6px; cursor: pointer; }
+.size-ctl button:hover { background: rgba(127,127,127,.28); }
+.size-ctl > span { min-width: 22px; text-align: center; opacity: .8; }
+.size-group { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+
+.code-stack { position: relative; background: #1e2230; }
+.code-hl-layer { margin: 0; padding: 16px 18px; min-height: 240px; white-space: pre-wrap; word-break: break-all; overflow-wrap: anywhere; color: #d4d4d4; background: transparent; pointer-events: none; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 2; }
+.code-hl-layer code { font-family: inherit; background: none; padding: 0; }
+.code-stack .code-input { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; overflow: hidden; background: transparent; color: transparent; caret-color: #fff; white-space: pre-wrap; word-break: break-all; overflow-wrap: anywhere; padding: 16px 18px; }
+.code-stack .code-input::placeholder { color: #8b93b5; }
+.code-stack .code-input::selection { background: rgba(124,58,237,.45); color: transparent; }
+.snippet-main pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }

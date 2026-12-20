@@ -5,6 +5,7 @@ import { customCategories, listArticles, type Article } from "@/lib/storage";
 import { searchArticles } from "@/lib/search";
 import { useMode } from "./ModeProvider";
 import CopyButton from "./CopyButton";
+import { highlightCode } from "@/lib/highlight";
 
 const PLACEHOLDER = {
   client: "e.g. Client wants a size chart on product pages",
@@ -160,7 +161,7 @@ export default function SearchBox() {
                   {h.snippet && <p>{h.snippet}</p>}
                   {pv && pv.text && (
                     <pre className="code-preview">
-                      {pv.text}
+                      <code className="hl" dangerouslySetInnerHTML={{ __html: highlightCode(pv.text, h.language) }} />
                       {pv.more > 0 && <span className="more">{`\n… +${pv.more} more line${pv.more > 1 ? "s" : ""}`}</span>}
                     </pre>
                   )}

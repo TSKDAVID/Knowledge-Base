@@ -15,7 +15,8 @@ import TaskItem from "@tiptap/extension-task-item";
 import Placeholder from "@tiptap/extension-placeholder";
 import { TextStyle } from "@tiptap/extension-text-style";
 import { Color } from "@tiptap/extension-color";
-import { Callout, UILabel, Scenario, ScenarioSummary } from "./extensions";
+import { Callout, UILabel, Scenario, ScenarioSummary, FontSize } from "./extensions";
+import { highlightCode } from "@/lib/highlight";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { SNIPPET_LANGS, categoriesFor, fileToDataUrl, saveArticle, type Kind, type Section } from "@/lib/storage";
@@ -91,6 +92,20 @@ function Toolbar({ ed, upload }: { ed: TipTap; upload: () => void }) {
         <Btn title="Strikethrough" active={ed.isActive("strike")} on={() => c().toggleStrike().run()}><s>S</s></Btn>
         <Btn title="Highlight important text" active={ed.isActive("highlight")} on={() => c().toggleHighlight().run()}>Highlight</Btn>
         <Btn title="Inline code (file names, Liquid tags)" active={ed.isActive("code")} on={() => c().toggleCode().run()}>{"Code"}</Btn>
+        <select
+          title="Font size (stays until you press Enter)"
+          aria-label="Font size"
+          value={(ed.getAttributes("textStyle").fontSize as string) || ""}
+          onChange={(e) => {
+            const v = e.target.value;
+            const chain = c() as unknown as { setFontSize: (s: string) => { run: () => void }; unsetFontSize: () => { run: () => void } };
+            if (v) chain.setFontSize(v).run();
+            else chain.unsetFontSize().run();
+          }}
+        >
+          <option value="">Size</option>
+          {["14px", "16px", "18px", "20px", "24px", "28px", "32px", "40px"].map((z) => <option key={z} value={z}>{z.replace("px", "")}</option>)}
+        </select>
         <input type="color" title="Text color" className="color" onInput={(e) => c().setColor((e.target as HTMLInputElement).value).run()} />
         <Btn title="Clear text color" on={() => c().unsetColor().run()}>Clear</Btn>
       </div>
@@ -176,7 +191,7 @@ export default function Editor({
     immediatelyRender: false,
     extensions: [
       StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: false, underline: false }),
-      Callout, UILabel, Scenario, ScenarioSummary, Underline, Highlight, TextStyle, Color,
+      Callout, UILabel, Scenario, ScenarioSummary, FontSize, Underline, Highlight, TextStyle, Color,
       Link.configure({ openOnClick: false, autolink: true }),
       Image,
       TextAlign.configure({ types: ["heading", "paragraph"] }),
@@ -309,11 +324,12 @@ export default function Editor({
               {SNIPPET_LANGS.map((l) => <option key={l}>{l}</option>)}
             </select>
           </div>
+          <div className="code-stack">
+          <pre className="code-hl-layer" aria-hidden="true"><code className="hl" dangerouslySetInnerHTML={{ __html: highlightCode(code, language) + "\n" }} /></pre>
           <textarea
             className="code-input"
             spellCheck={false}
             value={code}
-            rows={Math.min(28, Math.max(10, code.split("\n").length + 2))}
             placeholder="Paste your code here"
             onChange={(e) => touch(setCode)(e.target.value)}
             onKeyDown={(e) => {
@@ -328,6 +344,7 @@ export default function Editor({
               }
             }}
           />
+          </div>
         </div>
       )}
       <div className="fields">
