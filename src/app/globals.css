@@ -377,3 +377,13 @@ html[data-theme="dark"] .prose img { border-color: var(--border); box-shadow: no
 .prose ol > li > .code-wrap, .prose ol > li > pre, .editor-area ol > li > pre { margin-top: .8em; }
 .prose ol > li > .code-wrap + p, .prose ol > li > pre + p { margin-top: .8em; }
 .prose ol > li { overflow: hidden; }
+
+/* Scenario containers ~25% bigger */
+.scenario > summary { font-size: 20.5px; padding: 18px 24px 18px 56px; min-height: 64px; display: flex; align-items: center; }
+.scenario > summary::before { font-size: 22px; left: 22px; top: 50%; transform: translateY(-50%); }
+.scenario[open] > summary::before { transform: translateY(-50%) rotate(90deg); }
+.scenario > :not(summary) { margin-left: 24px; margin-right: 24px; }
+.scenario > summary + * { margin-top: 18px; }
+.scenario > :last-child { margin-bottom: 20px; }
+.scenario { border-left-width: 6px; border-radius: 14px; }
+.scenario-tools button { font-size: 15px; padding: 8px 15px; }
