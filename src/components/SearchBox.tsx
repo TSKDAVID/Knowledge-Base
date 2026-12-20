@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { customCategories, listArticles, type Article } from "@/lib/storage";
 import { searchArticles } from "@/lib/search";
 import { useMode } from "./ModeProvider";
@@ -25,6 +25,7 @@ export default function SearchBox() {
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState(""); // category (guides) or language (snippets)
+  const dq = useDeferredValue(q);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -76,14 +77,14 @@ export default function SearchBox() {
     return customCategories(all, tab === "client" ? "client" : "dev");
   }, [all, pool, tab]);
 
-  const hasQuery = q.trim().length > 0;
+  const hasQuery = dq.trim().length > 0;
   const list = useMemo(() => {
     const kindOf = (a: Article) => (a.section === "client" ? "Client Work" : a.kind === "snippet" ? "Snippets" : "Dev guides");
     const base = filter
       ? pool.filter((a) => (tab === "all" ? kindOf(a) === filter : tab === "snippets" ? a.language === filter : a.category === filter))
       : pool;
-    return searchArticles(q, base, { limit: hasQuery ? 30 : 12 });
-  }, [q, filter, pool, hasQuery, tab]);
+    return searchArticles(dq, base, { limit: hasQuery ? 30 : 12 });
+  }, [dq, filter, pool, hasQuery, tab]);
 
   const label = (s: number) =>
     s >= 0.7 ? ["Strong match", "strong"] : s >= 0.4 ? ["Likely relevant", "likely"] : ["Loosely related", "weak"];
@@ -124,8 +125,8 @@ export default function SearchBox() {
           ? `Loading ${noun}…`
           : hasQuery
             ? list.length
-              ? `Results for “${q.trim()}”`
-              : `Nothing found for “${q.trim()}”`
+              ? `Results for “${dq.trim()}”`
+              : `Nothing found for “${dq.trim()}”`
             : filter
               ? `${filter} ${noun}`
               : "Recently updated"}

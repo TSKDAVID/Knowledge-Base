@@ -126,15 +126,23 @@ function snippetFor(content: string, q: string[]) {
   return best.length > 220 ? best.slice(0, 220) + "…" : best;
 }
 
-type Indexed = { article: Article; len: number; fields: { counts: Map<string, number>; weight: number }[] };
+type Indexed = {
+  article: Article;
+  len: number;
+  fields: { counts: Map<string, number>; weight: number }[];
+  /** Lowercased raw text per field, used for guaranteed substring matching. */
+  raw: { title: string; tags: string; code: string; summary: string; text: string };
+};
 const indexCache = new WeakMap<Article, Indexed>();
 function indexFor(article: Article): Indexed {
   let hit = indexCache.get(article);
   if (hit) return hit;
+  const tagsText = article.tags.join(" ") + " " + article.category + " " + article.language;
+  const summaryText = article.summary + " " + article.admin_path;
   const defs: [string, number][] = [
     [article.title, 4],
-    [article.tags.join(" ") + " " + article.category + " " + article.language, 3],
-    [article.summary + " " + article.admin_path, 2],
+    [tagsText, 3],
+    [summaryText, 2],
     [article.text, 1],
     [article.code, 1.5],
   ];
@@ -147,11 +155,52 @@ function indexFor(article: Article): Indexed {
     }
     return { counts, weight };
   });
-  hit = { article, len, fields };
+  hit = {
+    article,
+    len,
+    fields,
+    raw: {
+      title: article.title.toLowerCase(),
+      tags: tagsText.toLowerCase(),
+      code: article.code.toLowerCase(),
+      summary: summaryText.toLowerCase(),
+      text: article.text.toLowerCase(),
+    },
+  };
   indexCache.set(article, hit);
   return hit;
 }
-// Pure-JS BM25-style keyword search with Shopify synonyms, prefix matching, and typo tolerance.
+
+// Layer 1, the safety net: plain case-insensitive substring match of what you typed, in any field, at any position.
+// If the text you typed exists anywhere in an article, that article is returned. No stemming, no thresholds.
+function substringScore(d: Indexed, terms: string[], single: boolean): number {
+  let total = 0;
+  let found = 0;
+  for (const t of terms) {
+    const r = d.raw;
+    const s = r.title.includes(t)
+      ? 1
+      : r.tags.includes(t)
+        ? 0.85
+        : r.code.includes(t)
+          ? 0.75
+          : single
+            ? 0 // one-letter queries: only title/tags/code, text would match everything
+            : r.summary.includes(t)
+              ? 0.7
+              : r.text.includes(t)
+                ? 0.55
+                : 0;
+    if (s > 0) found++;
+    total += s;
+  }
+  if (!found) return 0;
+  const mean = total / terms.length;
+  return found === terms.length ? mean : mean * 0.6;
+}
+
+// Two layers: (1) exact substring safety net, (2) BM25-style ranking with Shopify/dev synonyms, prefix, stems and typo tolerance.
+// Final score is the best of both, so anything you can see in an article is always findable.
 export function searchArticles(
   query: string,
   allArticles: Article[],
@@ -165,21 +214,23 @@ export function searchArticles(
     return articles.slice(0, limit).map((a) => toHit(a, a.summary, 0));
   }
 
+  const lower = q.toLowerCase();
+  const words = lower.split(/\s+/).filter(Boolean);
+  const meaningful = words.filter((w) => !STOP.has(w));
+  const terms = [...new Set(meaningful.length ? meaningful : words)];
+  const single = lower.replace(/\s+/g, "").length === 1;
+
   const qraw = [...new Set(rawTokens(q).flatMap((w) => [w, ...(SYNONYMS[w] ?? [])]))];
-  if (qraw.length === 0) return [];
   const qt = qraw.map(stem);
-  const lastRaw = rawTokens(q).slice(-1)[0];
 
   const docs = articles.map((article) => indexFor(article));
-
   const N = docs.length || 1;
   const avg = docs.reduce((n, d) => n + d.len, 0) / N || 1;
-  const scores = new Map<number, number>();
+  const bm = new Map<number, number>();
 
   for (const r of qraw) {
     const s = stem(r);
     const typoOk = r.length >= 5;
-    // The word being typed (last one) and synonyms/typos are matched loosely; everything else must be a clean prefix/stem.
     const matches = (w: string) =>
       w === s ||
       w === r ||
@@ -187,14 +238,13 @@ export function searchArticles(
       (s.length >= 2 && w.startsWith(s)) ||
       (r.length >= 3 && w.includes(r)) ||
       (typoOk && w.length >= 5 && editDistance(w, s) <= 1);
-    void lastRaw;
     const tf = docs.map((d) => {
       let f = 0;
-      d.fields.forEach((fl) => {
+      for (const fl of d.fields) {
         let c = 0;
         for (const [w, n] of fl.counts) if (matches(w)) c += n;
         f += c * fl.weight;
-      });
+      }
       return f;
     });
     const df = tf.filter((f) => f > 0).length;
@@ -205,17 +255,20 @@ export function searchArticles(
       const k1 = 1.4;
       const b = 0.6;
       const sc = idf * ((tf[i] * (k1 + 1)) / (tf[i] + k1 * (1 - b + (b * d.len) / avg)));
-      scores.set(d.article.id, (scores.get(d.article.id) ?? 0) + sc);
+      bm.set(d.article.id, (bm.get(d.article.id) ?? 0) + sc);
     });
   }
+  const max = Math.max(0, ...bm.values());
 
-  const max = Math.max(0, ...scores.values());
-  return articles
-    .filter((a) => scores.has(a.id) && scores.get(a.id)! >= max * 0.15)
-    .map((a) => {
-      const raw = scores.get(a.id)!;
-      return toHit(a, a.summary || snippetFor(a.text || a.code, qt), max ? (raw / max) * Math.min(1, 0.45 + raw / 6) : 0);
-    })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit);
+  const out: Hit[] = [];
+  for (const d of docs) {
+    const a = d.article;
+    const raw = bm.get(a.id) ?? 0;
+    const bmScore = max && raw >= max * 0.15 ? (raw / max) * Math.min(1, 0.45 + raw / 6) : 0;
+    const sub = substringScore(d, terms, single);
+    const score = Math.max(bmScore, sub);
+    if (score <= 0) continue;
+    out.push(toHit(a, a.summary || snippetFor(a.text || a.code, qt.length ? qt : terms), score));
+  }
+  return out.sort((x, y) => y.score - x.score).slice(0, limit);
 }
