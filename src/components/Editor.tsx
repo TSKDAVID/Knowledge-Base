@@ -16,6 +16,7 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { TextStyle } from "@tiptap/extension-text-style";
 import { Color } from "@tiptap/extension-color";
 import { Callout, UILabel, Scenario, ScenarioSummary, FontSize, CodeHighlight, StepStart } from "./extensions";
+import { CodeBlockWithLanguage } from "./CodeBlockNode";
 import { LANG_OPTIONS, getDefaultLang, highlightCode, setDefaultLang } from "@/lib/highlight";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -277,7 +278,8 @@ export default function Editor({
   const ed = useEditor({
     immediatelyRender: false,
     extensions: [
-      StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: false, underline: false }),
+      StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: false, underline: false, codeBlock: false }),
+      CodeBlockWithLanguage,
       Callout, UILabel, Scenario, ScenarioSummary, FontSize, CodeHighlight, StepStart, Underline, Highlight, TextStyle, Color,
       Link.configure({ openOnClick: false, autolink: true }),
       Image,
