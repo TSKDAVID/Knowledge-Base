@@ -6,6 +6,7 @@ import type { User } from "@supabase/supabase-js";
 import { supabase, type Profile } from "@/lib/supabase";
 import Logo from "./Logo";
 import { useMode } from "./ModeProvider";
+import { useTheme } from "./ThemeProvider";
 
 type AuthCtx = {
   user: User | null;
@@ -94,6 +95,7 @@ export function TopBar() {
   const router = useRouter();
   const isActive = Boolean(user && profile?.active);
   const { mode, sub, setMode } = useMode();
+  const { theme, toggle: toggleTheme } = useTheme();
   const pathname = usePathname();
   const newHref =
     mode === "dev" ? `/new?section=dev&kind=${sub === "snippets" ? "snippet" : "guide"}` : "/new?section=client&kind=guide";
@@ -136,6 +138,9 @@ export function TopBar() {
         <span />
       )}
       <nav>
+        <button type="button" className="theme-btn" onClick={toggleTheme} title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} aria-label="Toggle dark mode">
+          {theme === "dark" ? "☀️" : "🌙"}
+        </button>
         {isActive && (
           <>
             <Link href="/">Search</Link>
