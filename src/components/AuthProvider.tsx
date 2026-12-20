@@ -104,7 +104,7 @@ export function TopBar() {
       <Link href="/" className="brand" title="Back to search">
         <Logo />
         <span>
-          Knowledge Center<small>{mode === "dev" ? "Developer workspace" : "Client work playbooks"}</small>
+          Knowledge Center<small>{mode === "dev" ? "Developer workspace" : mode === "all" ? "Everything" : "Client work playbooks"}</small>
         </span>
       </Link>
       {isActive ? (
@@ -114,6 +114,7 @@ export function TopBar() {
             [
               ["client", "Client Work"],
               ["dev", "Developer"],
+              ["all", "All"],
             ] as const
           ).map(([m, label]) => (
             <button

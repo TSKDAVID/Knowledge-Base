@@ -10,6 +10,7 @@ const PLACEHOLDER = {
   client: "e.g. Client wants a size chart on product pages",
   guides: "e.g. Fix 'Liquid error: undefined method' on collection page",
   snippets: "e.g. fetch cart json, debounce, metafield loop…",
+  all: "Search everything: client playbooks, dev guides and snippets",
 };
 
 function preview(code: string, lines = 6) {
@@ -50,7 +51,7 @@ export default function SearchBox() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const tab: "client" | "guides" | "snippets" = mode === "client" ? "client" : sub;
+  const tab: "client" | "guides" | "snippets" | "all" = mode === "dev" ? sub : mode;
   useEffect(() => setFilter(""), [tab]);
 
   const counts = useMemo(
@@ -64,26 +65,30 @@ export default function SearchBox() {
   const pool = useMemo(
     () =>
       all.filter((a) =>
-        tab === "client" ? a.section === "client" : a.section === "dev" && a.kind === (tab === "snippets" ? "snippet" : "guide"),
+        tab === "all" ? true : tab === "client" ? a.section === "client" : a.section === "dev" && a.kind === (tab === "snippets" ? "snippet" : "guide"),
       ),
     [all, tab],
   );
 
   const filters = useMemo(() => {
+    if (tab === "all") return ["Client Work", "Dev guides", "Snippets"];
     if (tab === "snippets") return [...new Set(pool.map((a) => a.language).filter(Boolean))].sort();
     return customCategories(all, tab === "client" ? "client" : "dev");
   }, [all, pool, tab]);
 
   const hasQuery = q.trim().length > 0;
   const list = useMemo(() => {
-    const base = filter ? pool.filter((a) => (tab === "snippets" ? a.language === filter : a.category === filter)) : pool;
+    const kindOf = (a: Article) => (a.section === "client" ? "Client Work" : a.kind === "snippet" ? "Snippets" : "Dev guides");
+    const base = filter
+      ? pool.filter((a) => (tab === "all" ? kindOf(a) === filter : tab === "snippets" ? a.language === filter : a.category === filter))
+      : pool;
     return searchArticles(q, base, { limit: hasQuery ? 30 : 12 });
   }, [q, filter, pool, hasQuery, tab]);
 
   const label = (s: number) =>
     s >= 0.7 ? ["Strong match", "strong"] : s >= 0.4 ? ["Likely relevant", "likely"] : ["Loosely related", "weak"];
   const noun = tab === "snippets" ? "snippets" : "articles";
-  const newHref = `/new?section=${mode}&kind=${tab === "snippets" ? "snippet" : "guide"}`;
+  const newHref = `/new?section=${mode === "dev" ? "dev" : "client"}&kind=${tab === "snippets" ? "snippet" : "guide"}`;
 
   return (
     <>
@@ -99,7 +104,7 @@ export default function SearchBox() {
         />
         {filters.length > 0 && (
           <select value={filter} onChange={(e) => setFilter(e.target.value)} aria-label={tab === "snippets" ? "Language" : "Category"}>
-            <option value="">{tab === "snippets" ? "All languages" : "All categories"}</option>
+            <option value="">{tab === "snippets" ? "All languages" : tab === "all" ? "Everything" : "All categories"}</option>
             {filters.map((c) => (
               <option key={c}>{c}</option>
             ))}
@@ -140,12 +145,13 @@ export default function SearchBox() {
           const pv = isSnippet ? preview(h.code) : null;
           return (
             <li key={h.slug}>
-              <div className={`result ${isSnippet ? "is-snippet" : mode === "dev" ? "is-guide" : ""}`}>
+              <div className={`result ${isSnippet ? "is-snippet" : h.section === "dev" ? "is-guide" : ""}`}>
                 <Link href={href} className="result-link">
                   <div className="result-top">
                     <h3>
                       {isSnippet && <span className="type-chip snippet">{h.language || "code"}</span>}
-                      {!isSnippet && mode === "dev" && <span className="type-chip guide">Guide</span>}
+                      {!isSnippet && h.section === "dev" && <span className="type-chip guide">Guide</span>}
+                      {tab === "all" && h.section === "client" && <span className="type-chip client">Client</span>}
                       {h.title}
                     </h3>
                     {hasQuery && <span className={`match ${cls}`}>{text}</span>}
