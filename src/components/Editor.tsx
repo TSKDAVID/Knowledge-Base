@@ -18,7 +18,7 @@ import { Color } from "@tiptap/extension-color";
 import { Callout, UILabel, Scenario, ScenarioSummary } from "./extensions";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { SNIPPET_LANGS, fileToDataUrl, saveArticle, type Kind, type Section } from "@/lib/storage";
+import { SNIPPET_LANGS, categoriesFor, fileToDataUrl, saveArticle, type Kind, type Section } from "@/lib/storage";
 
 type Initial = { id: number; section: Section; kind: Kind; language: string; code: string; title: string; summary: string; category: string; admin_path: string; requires: string; access_level: string; access_notes: string; tags: string[]; html: string };
 
@@ -152,8 +152,9 @@ export default function Editor({
   kind?: Kind;
 }) {
   const router = useRouter();
-  const section: Section = article?.section ?? sectionProp;
-  const kind: Kind = article?.kind ?? kindProp;
+  const [section, setSection] = useState<Section>(article?.section ?? sectionProp);
+  const [kind, setKind] = useState<Kind>(article?.kind ?? kindProp);
+  const initialSection: Section = article?.section ?? sectionProp;
   const isDev = section === "dev";
   const isSnippet = kind === "snippet";
   const [language, setLanguage] = useState(article?.language || "javascript");
@@ -265,6 +266,19 @@ export default function Editor({
   dirtyRef.current = dirty;
 
   const noun = isSnippet ? "snippet" : isDev ? "dev guide" : "article";
+  const typeValue = isSnippet ? "snippet" : isDev ? "dev" : "client";
+  const catList = section === initialSection ? categories : categoriesFor(section);
+  function changeType(v: string) {
+    const nextSection: Section = v === "client" ? "client" : "dev";
+    const nextKind: Kind = v === "snippet" ? "snippet" : "guide";
+    setSection(nextSection);
+    setKind(nextKind);
+    if (!article && !dirty && ed) {
+      // Untouched new article: swap in the matching starter template.
+      ed.commands.setContent(nextKind === "snippet" ? SNIPPET_TEMPLATE : nextSection === "dev" ? DEV_TEMPLATE : TEMPLATE, { emitUpdate: false });
+    }
+    if (article) setDirty(true);
+  }
   const touch = <T,>(set: (v: T) => void) => (v: T) => { set(v); setDirty(true); };
 
   return (
@@ -275,6 +289,14 @@ export default function Editor({
           <button className="btn" onClick={() => router.back()}>Cancel</button>
           <button className="btn primary" onClick={save} disabled={saving} title="Ctrl+S">{saving ? "Saving…" : `Save ${noun}`}</button>
         </div>
+      </div>
+      <div className="type-switch" role="radiogroup" aria-label="Article type">
+        <span className="tb-label">Type</span>
+        {([["client", "Client work"], ["dev", "Dev guide"], ["snippet", "Code snippet"]] as const).map(([v, label]) => (
+          <button key={v} type="button" role="radio" aria-checked={typeValue === v} className={`type-opt ${v} ${typeValue === v ? "on" : ""}`} onClick={() => changeType(v)}>
+            {label}
+          </button>
+        ))}
       </div>
       {error && <div className="error">{error}</div>}
       <input className="title-input" placeholder={isSnippet ? "Title, e.g. Fetch cart JSON with async/await" : isDev ? "Title, e.g. Fix: Liquid error 'undefined method' in collection template" : "Title, e.g. How to add a custom font to a client's theme"} value={title} onChange={(e) => touch(setTitle)(e.target.value)} />
@@ -311,7 +333,7 @@ export default function Editor({
       <div className="fields">
         {!isSnippet && (
           <label>Category<input list="cats" value={category} onChange={(e) => touch(setCategory)(e.target.value)} placeholder={isDev ? "e.g. Bug fixes" : "e.g. Liquid & sections"} />
-            <datalist id="cats">{categories.map((c) => <option key={c} value={c} />)}</datalist></label>
+            <datalist id="cats">{catList.map((c) => <option key={c} value={c} />)}</datalist></label>
         )}
         <label>Tags (comma separated)<input value={tags} onChange={(e) => touch(setTags)(e.target.value)} placeholder={isDev ? "liquid, cart, ajax" : "liquid, dawn, metafields"} /></label>
         {!isDev && <label>Where in the Shopify admin<input value={adminPath} onChange={(e) => touch(setAdminPath)(e.target.value)} placeholder="Online Store > Themes > Edit code" /></label>}

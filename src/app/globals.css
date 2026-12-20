@@ -313,3 +313,11 @@ html[data-theme="dark"] .fg-pill.ui { background: #2a313b; border-color: #465060
 html[data-theme="dark"] .fg-pill.steps { background: #1c2a4d; color: #9db8ff; }
 html[data-theme="dark"] .fg-pill.tip { background: #12301e; color: #6ee7a0; }
 html[data-theme="dark"] .prose img { border-color: var(--border); box-shadow: none; }
+
+.type-switch { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; flex-wrap: wrap; }
+.type-opt { border: 1px solid var(--border); background: var(--surface); color: var(--muted); font: 600 13.5px var(--sans); padding: 8px 16px; border-radius: 10px; cursor: pointer; transition: all .15s; }
+.type-opt:hover { color: var(--text); border-color: var(--accent); }
+.type-opt.on { color: #fff; border-color: transparent; box-shadow: 0 3px 10px rgba(0,0,0,.18); }
+.type-opt.client.on { background: linear-gradient(135deg, #14b8a6, #0f766e); }
+.type-opt.dev.on { background: linear-gradient(135deg, #6366f1, #4338ca); }
+.type-opt.snippet.on { background: linear-gradient(135deg, #a855f7, #6d28d9); }
