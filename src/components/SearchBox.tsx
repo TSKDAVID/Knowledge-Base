@@ -31,7 +31,7 @@ export default function SearchBox() {
     let mounted = true;
     listArticles()
       .then((arts) => mounted && setAll(arts))
-      .catch((err) => mounted && setError(err instanceof Error ? err.message : "Could not load articles"))
+      .catch((err) => mounted && setError((err as { message?: string })?.message || "Could not load articles"))
       .finally(() => mounted && setLoading(false));
     return () => {
       mounted = false;
