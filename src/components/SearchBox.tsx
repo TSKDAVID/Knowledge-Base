@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { customCategories, listArticles, type Article } from "@/lib/storage";
-import { searchArticles } from "@/lib/search";
+import { customCategories, listArticles, prefetchArticle, readCachedList, type Article } from "@/lib/storage";
+import { searchArticles, warmSearchIndex } from "@/lib/search";
 import { useMode } from "./ModeProvider";
 import CopyButton from "./CopyButton";
 import { highlightCode } from "@/lib/highlight";
@@ -21,8 +21,8 @@ function preview(code: string, lines = 6) {
 
 export default function SearchBox() {
   const { mode, sub } = useMode();
-  const [all, setAll] = useState<Article[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [all, setAll] = useState<Article[]>(() => readCachedList() ?? []);
+  const [loading, setLoading] = useState(() => !readCachedList());
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState(""); // category (guides) or language (snippets)
@@ -31,8 +31,14 @@ export default function SearchBox() {
 
   useEffect(() => {
     let mounted = true;
+    warmSearchIndex(all);
+    const sig = (l: Article[]) => l.map((a) => `${a.id}:${a.updated_at}`).join("|");
     listArticles()
-      .then((arts) => mounted && setAll(arts))
+      .then((arts) => {
+        if (!mounted) return;
+        setAll((cur) => (sig(cur) === sig(arts) ? cur : arts));
+        warmSearchIndex(arts);
+      })
       .catch((err) => mounted && setError((err as { message?: string })?.message || "Could not load articles"))
       .finally(() => mounted && setLoading(false));
     return () => {
@@ -87,6 +93,7 @@ export default function SearchBox() {
     return searchArticles(dq, base, { limit: hasQuery ? 30 : 12 });
   }, [dq, filter, pool, hasQuery, tab]);
 
+  const terms = useMemo(() => dq.toLowerCase().split(/\s+/).filter((w) => w.length > 0), [dq]);
   const label = (s: number) =>
     s >= 0.7 ? ["Strong match", "strong"] : s >= 0.4 ? ["Likely relevant", "likely"] : ["Loosely related", "weak"];
   const noun = tab === "snippets" ? "snippets" : "articles";
@@ -148,13 +155,19 @@ export default function SearchBox() {
           return (
             <li key={h.slug}>
               <div className={`result ${isSnippet ? "is-snippet" : h.section === "dev" ? "is-guide" : ""}`}>
-                <Link href={href} className="result-link">
+                <Link
+                  href={href}
+                  className="result-link"
+                  onMouseEnter={() => prefetchArticle(h.slug)}
+                  onFocus={() => prefetchArticle(h.slug)}
+                  onTouchStart={() => prefetchArticle(h.slug)}
+                >
                   <div className="result-top">
                     <h3>
                       {isSnippet && <span className="type-chip snippet">{h.language || "code"}</span>}
                       {!isSnippet && h.section === "dev" && <span className="type-chip guide">Guide</span>}
                       {tab === "all" && h.section === "client" && <span className="type-chip client">Client</span>}
-                      {h.title}
+                      <span className="result-title">{markTerms(h.title, terms)}</span>
                     </h3>
                     {hasQuery && <span className={`match ${cls}`}>{text}</span>}
                   </div>
@@ -194,4 +207,13 @@ function SubTabs({ counts }: { counts: { guides: number; snippets: number } }) {
       </button>
     </div>
   );
+}
+
+/** Wraps the parts of a title that match what was typed, so the right guide jumps out. */
+function markTerms(title: string, terms: string[]) {
+  const useful = terms.filter((t) => t.length > 0).map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!useful.length) return title;
+  const parts = title.split(new RegExp(`(${useful.join("|")})`, "ig"));
+  const set = new Set(terms);
+  return parts.map((p, i) => (set.has(p.toLowerCase()) ? <mark key={i}>{p}</mark> : p));
 }

@@ -155,21 +155,58 @@ function normalizeRow(r: Record<string, unknown>): Article {
 const LIST_COLUMNS =
   "id,slug,title,summary,category,admin_path,requires,access_level,access_notes,tags,text,section,kind,language,code,created_at,updated_at";
 let cache: Article[] | null = null;
+let inflight: Promise<Article[]> | null = null;
+const articleCache = new Map<string, Promise<Article | null>>();
+const LIST_KEY = "kc-list-v1";
+
 export function invalidateArticles() {
   cache = null;
+  articleCache.clear();
+  try {
+    localStorage.removeItem(LIST_KEY);
+  } catch {}
 }
 
-// Lists everything except the heavy html column (it can contain base64 images). Cached until a save/delete.
-export async function listArticles(force = false): Promise<Article[]> {
-  if (cache && !force) return cache;
-  const { data, error } = await supabase
-    .from("articles")
-    .select(LIST_COLUMNS)
-    .order("updated_at", { ascending: false })
-    .limit(2000);
-  if (error) throw error;
-  cache = (data ?? []).map((r) => normalizeRow(r as Record<string, unknown>));
-  return cache;
+/** Instant (synchronous) list from the last visit, so the page can render before the network answers. */
+export function readCachedList(): Article[] | null {
+  if (cache) return cache;
+  try {
+    const raw = localStorage.getItem(LIST_KEY);
+    return raw ? (JSON.parse(raw) as Article[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Lists everything except the heavy html column (it can contain base64 images).
+// Memory-cached, de-duplicated while in flight, and persisted for instant rendering on the next visit.
+export function listArticles(force = false): Promise<Article[]> {
+  if (cache && !force) return Promise.resolve(cache);
+  if (inflight) return inflight;
+  inflight = (async () => {
+    try {
+      const { data, error } = await supabase
+        .from("articles")
+        .select(LIST_COLUMNS)
+        .order("updated_at", { ascending: false })
+        .limit(2000);
+      if (error) throw error;
+      cache = (data ?? []).map((r) => normalizeRow(r as Record<string, unknown>));
+      try {
+        const json = JSON.stringify(cache);
+        if (json.length < 4_000_000) localStorage.setItem(LIST_KEY, json);
+      } catch {}
+      return cache;
+    } finally {
+      inflight = null;
+    }
+  })();
+  return inflight;
+}
+
+/** Start loading an article's full body early (hover / focus / touch on a result). */
+export function prefetchArticle(slug: string) {
+  void getArticleBySlug(slug);
 }
 
 export function customCategories(all: Article[], section: Section): string[] {
@@ -183,10 +220,19 @@ export async function listCategories(section: Section = "client"): Promise<strin
   return [...new Set([...categoriesFor(section), ...custom])];
 }
 
-export async function getArticleBySlug(slug: string): Promise<Article | null> {
-  const { data, error } = await supabase.from("articles").select("*").eq("slug", slug).maybeSingle();
-  if (error || !data) return null;
-  return normalizeRow(data as Record<string, unknown>);
+export function getArticleBySlug(slug: string): Promise<Article | null> {
+  const hit = articleCache.get(slug);
+  if (hit) return hit;
+  const p = (async () => {
+    const { data, error } = await supabase.from("articles").select("*").eq("slug", slug).maybeSingle();
+    if (error || !data) {
+      articleCache.delete(slug);
+      return null;
+    }
+    return normalizeRow(data as Record<string, unknown>);
+  })();
+  articleCache.set(slug, p);
+  return p;
 }
 
 async function uniqueSlug(title: string, ignoreId?: number): Promise<string> {

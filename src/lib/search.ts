@@ -171,6 +171,14 @@ function indexFor(article: Article): Indexed {
   return hit;
 }
 
+/** Pre-builds the search index in idle time so the first keystroke is already instant. */
+export function warmSearchIndex(articles: Article[]) {
+  const run = () => articles.forEach((a) => indexFor(a));
+  const w = globalThis as unknown as { requestIdleCallback?: (cb: () => void) => void };
+  if (w.requestIdleCallback) w.requestIdleCallback(run);
+  else setTimeout(run, 0);
+}
+
 // Layer 1, the safety net: plain case-insensitive substring match of what you typed, in any field, at any position.
 // If the text you typed exists anywhere in an article, that article is returned. No stemming, no thresholds.
 function substringScore(d: Indexed, terms: string[], single: boolean): number {

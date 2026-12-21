@@ -81,12 +81,19 @@ export function escapeHtml(s: string) {
 }
 
 /** Returns highlighted HTML (safe: all code is escaped by Prism). Falls back to escaped plain text. */
+const hlCache = new Map<string, string>();
 export function highlightCode(code: string, lang?: string): string {
+  const k = `${lang || ""}\u0000${code}`;
+  const hit = hlCache.get(k);
+  if (hit !== undefined) return hit;
   const g = grammarFor(lang || "");
-  if (!g) return escapeHtml(code);
+  let out: string;
   try {
-    return Prism.highlight(code, g.grammar, g.key);
+    out = g ? Prism.highlight(code, g.grammar, g.key) : escapeHtml(code);
   } catch {
-    return escapeHtml(code);
+    out = escapeHtml(code);
   }
+  if (hlCache.size > 400) hlCache.clear();
+  hlCache.set(k, out);
+  return out;
 }

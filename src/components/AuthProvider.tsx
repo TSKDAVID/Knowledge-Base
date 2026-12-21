@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase, type Profile } from "@/lib/supabase";
+import { invalidateArticles, listArticles } from "@/lib/storage";
 import Logo from "./Logo";
 import { useMode } from "./ModeProvider";
 import { useTheme } from "./ThemeProvider";
@@ -38,10 +39,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfileLoading(false);
       return;
     }
-    setProfileLoading(true);
+    // Show the last known profile immediately (UI only; the database rules still enforce real access), then refresh it.
+    const key = `kc-profile-${u.id}`;
+    let cached: Profile | null = null;
     try {
-      const { data } = await supabase.from("profiles").select("*").eq("id", u.id).maybeSingle();
-      setProfile((data as Profile) ?? null);
+      cached = JSON.parse(localStorage.getItem(key) || "null");
+    } catch {}
+    if (cached) {
+      setProfile(cached);
+      setProfileLoading(false);
+    } else {
+      setProfileLoading(true);
+    }
+    try {
+      const { data, error } = await supabase.from("profiles").select("*").eq("id", u.id).maybeSingle();
+      if (data) {
+        setProfile(data as Profile);
+        try {
+          localStorage.setItem(key, JSON.stringify(data));
+        } catch {}
+      } else if (!error) {
+        setProfile(null);
+        try {
+          localStorage.removeItem(key);
+        } catch {}
+      }
     } finally {
       setProfileLoading(false);
     }
@@ -53,6 +75,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!mounted) return;
       setUser(data.session?.user ?? null);
       setAuthLoading(false);
+      // Fetch the article list in parallel with the profile instead of waiting for it.
+      if (data.session) void listArticles().catch(() => {});
     });
 
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -72,6 +96,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [authLoading, user?.id]);
 
   async function signOut() {
+    invalidateArticles(); // do not leave the cached article list behind on a shared computer
     await supabase.auth.signOut();
     setUser(null);
     setProfile(null);
